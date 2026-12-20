@@ -1,5 +1,8 @@
 Replaces Nuclear Option's ocean visuals and water physics with an FFT wave ocean surface, planar reflections, dynamic foam, wakes, ship hydrodynamics, and water-nuclear tsunami waves. Also adds planar reflections over elevated inland water surfaces (reservoirs, lakes, dam pools).
 
+## Credits
+- **Triassic Games:** Ocean foam, wake, and water textures. (from [Sea Power](https://store.steampowered.com/app/1286220/Sea_Power_Naval_Combat_in_the_Missile_Age/))
+
 ## Showcase: Ignus
 <img width="1917" height="1083" alt="Screenshot 2026-12-20 070113" src="https://github.com/user-attachments/assets/6a42711a-0708-419c-bdcb-1209c0673647" />
 <img width="1917" height="1027" alt="Screenshot 2026-12-20 070038" src="https://github.com/user-attachments/assets/350843ea-70f1-43fe-a4a1-b56e3aad3b72" />
@@ -13,8 +16,8 @@ Replaces Nuclear Option's ocean visuals and water physics with an FFT wave ocean
 <img width="1917" height="1077" alt="Screenshot 2026-12-18 220757" src="https://github.com/user-attachments/assets/886d33e4-b1ba-4c14-ab84-478dc28d6183" />
 
 ## Disclaimer: AI Slop were used on top of my Human Slop
-- 60% Human Slop: Foundation, codebase, and physics 
-- 40% AI Slop: Debugging and optimization (Not by much)
+- 60% Human Slop: Design direction, feature scope, in-game testing, visual tuning, codebase, physics
+- 40% AI Slop: Debugging, refactoring and optimization (Not by much)
   
 ## Features
 - **Physics (`1. Physics`)**
