@@ -118,6 +118,7 @@ namespace NuclearOcean
         private Texture2D _capillaryNormalTex;
         private readonly List<Renderer> _inlandFloodRenderers = new List<Renderer>(4);
         private InlandWaterSurface _inlandWater;
+        private OceanVisSurface _oceanVisSurface;
         private float _lastOceanSmoothness = -1f;
         private float _lastOceanMetallic = -1f;
         private Color _lastOceanBaseColor = new Color(-1f, -1f, -1f, -1f);
@@ -341,6 +342,7 @@ namespace NuclearOcean
             }
 
             _inlandWater = new InlandWaterSurface();
+            _oceanVisSurface = new OceanVisSurface();
 
             
             _overlayFoamGo = CreateChildLayer("NuclearOceanOverlayFoam", out _overlayFoamMeshFilter, out _overlayFoamMeshRenderer);
@@ -806,6 +808,7 @@ namespace NuclearOcean
 
         private void SetVanillaWaterHidden(bool hide)
         {
+            if (OceanVisSurface.ShouldBeActive) hide = false;
             if (_followupRescanTime > 0f && Time.time >= _followupRescanTime)
             {
                 _followupRescanTime = -1f;
@@ -966,6 +969,7 @@ namespace NuclearOcean
             {
                 _hasReflFrame = false;
                 _inlandWater?.HideWrappersAndRestoreVanilla();
+                _oceanVisSurface?.Hide();
                 SetVanillaWaterHidden(false);
                 SetLayerActive(false, false, false, false);
                 _splashPlumes?.HideAll();
@@ -973,7 +977,18 @@ namespace NuclearOcean
                 return;
             }
 
-            SetVanillaWaterHidden(NuclearOceanPlugin.IsSuppressVanillaOcean && wantWaves);
+            if (OceanVisSurface.ShouldBeActive)
+            {
+                _hasReflFrame = false;
+                SetVanillaWaterHidden(false);
+                SetLayerActive(false, false, false, false);
+                _splashPlumes?.HideAll();
+                NuclearOceanFoamTranslator.Reset();
+                return;
+            }
+
+            _oceanVisSurface?.Hide();
+            SetVanillaWaterHidden(!OceanVisSurface.ShouldBeActive && NuclearOceanPlugin.IsSuppressVanillaOcean && wantWaves);
         }
 
         
@@ -984,11 +999,21 @@ namespace NuclearOcean
         private void LateUpdate()
         {
             _hasReflFrame = false;
-            if (!_wantRefl || _planarReflection == null || _reflMat == null) return;
             Camera cam = ((object)_mainCamera != null && (UnityEngine.Object)_mainCamera != null) ? _mainCamera : Camera.main;
             if ((object)cam == null || (UnityEngine.Object)cam == null) return;
 
             float seaY = Datum.LocalSeaY;
+            if (OceanVisSurface.ShouldBeActive)
+            {
+                _oceanVisSurface?.RenderReflections(cam, seaY);
+                if (_wantWaves && _inlandWater != null)
+                {
+                    _inlandWater.RenderReflections(cam, seaY);
+                }
+                return;
+            }
+
+            if (!_wantRefl || _planarReflection == null || _reflMat == null) return;
             if (cam.transform.position.y > seaY + 0.2f)
             {
                 _hasReflFrame = _planarReflection.Render(cam, seaY);
@@ -1048,7 +1073,7 @@ namespace NuclearOcean
             }
 
             SyncLocalTransform();
-            SetVanillaWaterHidden(NuclearOceanPlugin.IsSuppressVanillaOcean && wantWaves);
+            SetVanillaWaterHidden(!OceanVisSurface.ShouldBeActive && NuclearOceanPlugin.IsSuppressVanillaOcean && wantWaves);
 
             float seaY = Datum.LocalSeaY;
             Vector3 datumOrigin = Datum.originPosition;
@@ -1101,6 +1126,29 @@ namespace NuclearOcean
                     if (envOff == 1) _oceanMat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
                     else _oceanMat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
                 }
+            }
+
+            if (OceanVisSurface.ShouldBeActive)
+            {
+                _oceanVisSurface?.UpdateAndPrepare(mainCamera, camPos, envReflTint, envReflInt, stormFactor);
+                if (wantWaves && _inlandWater != null)
+                {
+                    float inlandFoamMaster = NuclearOceanPlugin.FoamIntensityValue > 0.01f ? NuclearOceanPlugin.FoamIntensityNorm : 0f;
+                    float inlandFoamTileM = Mathf.Max(NuclearOceanPlugin.FoamTex0ScaleValue * 67.2f, 2.0f);
+                    float inlandFoamScroll = NuclearOceanPlugin.FoamTex0ScrollSpeedValue * 67.2f / inlandFoamTileM;
+                    if (_inlandWater.UpdateAndPrepare(
+                        mainCamera, camPos, seaY, datumOrigin,
+                        wantWaves, wantRefl,
+                        _planarReflection, _reflMat, false,
+                        envReflTint, envReflInt, envFoamColor,
+                        stormFactor, 1f / Mathf.Clamp(NuclearOceanPlugin.WaveSmoothingValue, 1f, 6f), inlandFoamMaster,
+                        inlandFoamTileM, inlandFoamScroll, WaveField.SimTime))
+                    {
+                        _needsRescanVanilla = true;
+                    }
+                }
+                SetLayerActive(false, false, false, false);
+                return;
             }
 
             
@@ -2540,6 +2588,8 @@ namespace NuclearOcean
 
             _inlandWater?.Dispose();
             _inlandWater = null;
+            _oceanVisSurface?.Dispose();
+            _oceanVisSurface = null;
             _inlandFloodRenderers.Clear();
 
             SetVanillaWaterHidden(false);

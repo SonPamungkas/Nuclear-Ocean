@@ -11,7 +11,7 @@ namespace NuclearOcean
     {
         public const string PluginGuid = "neutral.nuclearocean";
         public const string PluginName = "Nuclear Ocean";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.0.1";
 
         internal static ManualLogSource Log { get; private set; }
         internal static NuclearOceanPlugin Instance { get; private set; }
