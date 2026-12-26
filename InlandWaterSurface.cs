@@ -2,136 +2,95 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
-
 namespace NuclearOcean
 {
-    
-    
-    
-    
-    
-    
-    
-    
     internal sealed class InlandWaterSurface : IDisposable
     {
-        private const int MaxReflPlanes = 2;
+        private const float MaxTiltDeg = 10f;
+        private const float VisibilityCellM = 40f;
         private const float TopSurfaceToleranceM = 1.5f;
-        private const float MaxReflEdgeM = 250f;
-        private const int MaxReflVerts = 65000;
         private const float ReflYOffsetM = 0.04f;
-        private const float ReservoirGlobalPlaneY = 269.0f;
-
-        private static readonly int PropBaseMap = Shader.PropertyToID("_BaseMap");
-        private static readonly int PropMainTex = Shader.PropertyToID("_MainTex");
         private static readonly int PropSrcBlend = Shader.PropertyToID("_SrcBlend");
         private static readonly int PropDstBlend = Shader.PropertyToID("_DstBlend");
         private static readonly int PropZTest = Shader.PropertyToID("_ZTest");
         private static readonly int PropZWrite = Shader.PropertyToID("_ZWrite");
-
-        private sealed class ReflSlot
-        {
-            public NuclearOceanPlanarReflection Reflection;
-            public Material Material;
-            public bool UsesBaseMap;
-            public bool HasFrame;
-            public float PlaneY;
-        }
-
+        private static readonly int PropSoftEnabled = Shader.PropertyToID("_SoftParticlesEnabled");
+        private static readonly int PropSoftParams = Shader.PropertyToID("_SoftParticleFadeParams");
+        private static readonly int PropEdgeStrength = Shader.PropertyToID("_EdgeStrength");
         private sealed class Entry
         {
             public MeshRenderer VanillaRenderer;
-            public GameObject ReflGo;
-            public MeshRenderer ReflRenderer;
-            public Mesh ReflMesh;
-            public Vector3[] ReflLocalVerts;
-            public Vector2[] ReflUVs;
-            public Color32[] ReflColors;
-            public bool Truncated;
-            public bool IsReservoir;
-            public float MedianLocalY;
-            public float LiveSurfaceY;
-            public int AssignedReflSlot;
+            public Vector3[] Surface; 
+            public Matrix4x4 WorldToLocal;
+            public bool[] Cells;      
+            public int CellsX;
+            public int CellsZ;
+            public Vector2 CellMin;
+            public Vector2 CellInvStep;
+            public Vector3 LocalAnchor; 
+            public Vector3 Normal;      
+            public WaterSheet Sheet;    
             public bool VisibleThisFrame;
-            public float LastDistSq;
+            public bool IsPool;       
+            public Vector3 LocalCentre;
+            public bool Buried;       
         }
-
         private readonly List<Entry> _entries = new List<Entry>(8);
-        private readonly ReflSlot[] _reflSlots = new ReflSlot[MaxReflPlanes];
         private readonly Plane[] _frustumPlanes = new Plane[6];
-        private readonly int[] _bandCounts = new int[MaxReflPlanes];
-        private readonly float[] _bandSumY = new float[MaxReflPlanes];
+        private sealed class Mirror
+        {
+            public readonly NuclearOceanPlanarReflection Reflection = new NuclearOceanPlanarReflection();
+            public LakeReflectionMesh Overlay;
+            public Material Material;
+            public bool HasFrame;
+            public WaterSheet Sheet;
+            public int Target = WaterVisibility.None;
+            public bool Reflect;
+            public float AltFade;
+        }
+        private readonly Mirror[] _mirrors = { new Mirror(), new Mirror(), new Mirror(), new Mirror() };
+        private bool _usesBaseMap;
+        private Material _depthMat;
         private int _lastWaterBlockCount = -1;
-        private float _nextReflFullLogTime;
-
         internal int EntryCount => _entries.Count;
-
         internal InlandWaterSurface()
         {
-            for (int i = 0; i < MaxReflPlanes; i++)
+            _depthMat = NuclearOceanRenderer.CreateTransparentUnlitMaterial("NO_InlandDepthMat", 2503, out _);
+            if ((object)_depthMat != null)
             {
-                bool usesBase;
-                Material mat = NuclearOceanRenderer.CreateTransparentUnlitMaterial("NO_InlandReflMat_" + i, 2505, out usesBase);
-                if ((object)mat != null)
+                if (_depthMat.HasProperty(PropSrcBlend)) _depthMat.SetFloat(PropSrcBlend, (float)BlendMode.Zero);
+                if (_depthMat.HasProperty(PropDstBlend)) _depthMat.SetFloat(PropDstBlend, (float)BlendMode.One);
+                if (_depthMat.HasProperty(PropZWrite)) _depthMat.SetInt(PropZWrite, 1);
+            }
+            for (int i = 0; i < _mirrors.Length; i++)
+            {
+                Material material = NuclearOceanRenderer.CreateTransparentUnlitMaterial("NO_InlandReflMat", 2504, out _usesBaseMap);
+                if ((object)material != null)
                 {
-                    mat.renderQueue = 2505;
-                    if (mat.HasProperty(PropSrcBlend)) mat.SetFloat(PropSrcBlend, (float)BlendMode.SrcAlpha);
-                    if (mat.HasProperty(PropDstBlend)) mat.SetFloat(PropDstBlend, (float)BlendMode.One);
-                    if (mat.HasProperty(PropZTest)) mat.SetInt(PropZTest, (int)CompareFunction.LessEqual);
-                    if (mat.HasProperty(PropZWrite)) mat.SetInt(PropZWrite, 0);
+                    if (material.HasProperty(PropSrcBlend)) material.SetFloat(PropSrcBlend, (float)BlendMode.SrcAlpha);
+                    if (material.HasProperty(PropDstBlend)) material.SetFloat(PropDstBlend, (float)BlendMode.One);
+                    if (material.HasProperty(PropZTest)) material.SetInt(PropZTest, (int)CompareFunction.LessEqual);
+                    if (material.HasProperty(PropZWrite)) material.SetInt(PropZWrite, 1);
                 }
-                _reflSlots[i] = new ReflSlot
-                {
-                    Reflection = new NuclearOceanPlanarReflection(),
-                    Material = mat,
-                    UsesBaseMap = usesBase,
-                    HasFrame = false,
-                    PlaneY = 0f
-                };
+                _mirrors[i].Material = material;
+                _mirrors[i].Overlay = new LakeReflectionMesh("NO_InlandRefl" + i, _depthMat, material);
             }
         }
-
         internal void Clear()
         {
-            for (int i = 0; i < _entries.Count; i++)
-            {
-                Entry e = _entries[i];
-                DestroySafe(ref e.ReflGo);
-                DestroySafe(ref e.ReflMesh);
-            }
             _entries.Clear();
-            for (int i = 0; i < MaxReflPlanes; i++)
-            {
-                if (_reflSlots[i] != null) _reflSlots[i].HasFrame = false;
-            }
+            _farScenery.Clear();
+            _scenery = null;
+            foreach (Mirror m in _mirrors) m.HasFrame = false;
+            HideWrappersAndRestoreVanilla();
         }
-
-        internal void RegisterFromRescan(
-            MeshRenderer mr,
-            float seaY,
-            Material oceanMatTemplate,
-            Texture2D chopNormalTex,
-            Texture2D capillaryNormalTex,
-            Material foamMat)
+        internal void RegisterFromRescan(MeshRenderer mr)
         {
-            _ = seaY;
-            _ = oceanMatTemplate;
-            _ = chopNormalTex;
-            _ = capillaryNormalTex;
-            _ = foamMat;
-
             if ((object)mr == null || (UnityEngine.Object)mr == null)
             {
                 return;
             }
-
             string goName = mr.gameObject.name;
-            if (string.Equals(goName, "reservoir", StringComparison.Ordinal) ||
-                string.Equals(goName, "waterblock_river1", StringComparison.Ordinal))
-            {
-                return;
-            }
-
             for (int i = 0; i < _entries.Count; i++)
             {
                 if (ReferenceEquals(_entries[i].VanillaRenderer, mr))
@@ -139,19 +98,19 @@ namespace NuclearOcean
                     return;
                 }
             }
-
             Material[] origMats = mr.sharedMaterials;
             if (origMats == null || origMats.Length == 0)
             {
                 return;
             }
-
             bool hasLakeSlot = false;
             for (int m = 0; m < origMats.Length; m++)
             {
                 if (NuclearOceanRenderer.IsLakeMaterial(origMats[m]))
                 {
                     hasLakeSlot = true;
+                    FadeShallowEdges(origMats[m]);
+                    LogEdge(origMats[m]);
                     break;
                 }
             }
@@ -159,22 +118,17 @@ namespace NuclearOcean
             {
                 return;
             }
-
             MeshFilter mf = mr.GetComponent<MeshFilter>();
             Mesh origMesh = ((object)mf != null && (UnityEngine.Object)mf != null) ? mf.sharedMesh : null;
             if ((object)origMesh == null || (UnityEngine.Object)origMesh == null)
             {
                 return;
             }
-
             if (!ReadMeshData(origMesh, out Vector3[] localVerts, out int[][] subTris))
             {
                 return;
             }
-
             Matrix4x4 l2w = mr.transform.localToWorldMatrix;
-
-            
             List<int> lakeTris = new List<int>(origMesh.vertexCount * 3);
             for (int s = 0; s < subTris.Length; s++)
             {
@@ -189,8 +143,35 @@ namespace NuclearOcean
             {
                 return;
             }
-
-            
+            if (goName == "reservoir")
+            {
+                var reaches = new List<(WaterSheet sheet, List<int> tris)>();
+                var levels = new Dictionary<int, List<int>>();
+                for (int t = 0; t + 2 < lakeTris.Count; t += 3)
+                {
+                    Vector3 w0 = l2w.MultiplyPoint3x4(localVerts[lakeTris[t]]);
+                    Vector3 w1 = l2w.MultiplyPoint3x4(localVerts[lakeTris[t + 1]]);
+                    Vector3 w2 = l2w.MultiplyPoint3x4(localVerts[lakeTris[t + 2]]);
+                    float low = Mathf.Min(w0.y, Mathf.Min(w1.y, w2.y)), high = Mathf.Max(w0.y, Mathf.Max(w1.y, w2.y));
+                    Vector3 cross = Vector3.Cross(w1 - w0, w2 - w0);
+                    if (cross.y <= 1e-4f) continue;
+                    if (high - low > 0.5f)
+                    {
+                        WaterSheet sheet = new WaterSheet(w0, cross.normalized);
+                        if (sheet.Normal.y < Mathf.Cos(MaxTiltDeg * Mathf.Deg2Rad)) continue;
+                        int r = reaches.FindIndex(x => x.sheet.Matches(sheet) && Mathf.Abs(x.sheet.Above(w1)) <= 1f && Mathf.Abs(x.sheet.Above(w2)) <= 1f);
+                        if (r < 0) reaches.Add((sheet, lakeTris.GetRange(t, 3)));
+                        else reaches[r].tris.AddRange(lakeTris.GetRange(t, 3));
+                        continue;
+                    }
+                    int key = Mathf.RoundToInt(low);
+                    if (!levels.TryGetValue(key, out List<int> level)) levels[key] = level = new List<int>();
+                    level.AddRange(lakeTris.GetRange(t, 3));
+                }
+                foreach (List<int> level in levels.Values) AddEntry(mr, localVerts, level, l2w);
+                foreach ((WaterSheet sheet, List<int> tris) in reaches) AddEntry(mr, localVerts, tris, l2w, sheet);
+                return;
+            }
             float topMaxY = mr.bounds.max.y;
             float topMinY = topMaxY - TopSurfaceToleranceM;
             List<int> topTris = new List<int>(lakeTris.Count);
@@ -211,733 +192,360 @@ namespace NuclearOcean
             {
                 return;
             }
-
-            
-            Dictionary<long, int> weldMap = new Dictionary<long, int>(topTris.Count);
-            List<Vector3> compactVerts = new List<Vector3>(topTris.Count);
-            int[] compactTris = new int[topTris.Count];
-            for (int i = 0; i < topTris.Count; i++)
-            {
-                Vector3 lv = localVerts[topTris[i]];
-                long qx = (long)Mathf.RoundToInt(lv.x * 100f);
-                long qy = (long)Mathf.RoundToInt(lv.y * 100f);
-                long qz = (long)Mathf.RoundToInt(lv.z * 100f);
-                long key = (qx * 73856093L) ^ (qy * 19349663L) ^ (qz * 83492791L);
-                if (!weldMap.TryGetValue(key, out int newIdx))
-                {
-                    newIdx = compactVerts.Count;
-                    weldMap[key] = newIdx;
-                    compactVerts.Add(lv);
-                }
-                compactTris[i] = newIdx;
-            }
-
-            
-            float[] sortedYs = new float[compactVerts.Count];
-            for (int i = 0; i < compactVerts.Count; i++) sortedYs[i] = compactVerts[i].y;
+            AddEntry(mr, localVerts, topTris, l2w);
+        }
+        private void AddEntry(MeshRenderer mr, Vector3[] localVerts, List<int> topTris, Matrix4x4 l2w, WaterSheet? tilted = null)
+        {
+            float[] sortedYs = new float[topTris.Count];
+            for (int i = 0; i < topTris.Count; i++) sortedYs[i] = localVerts[topTris[i]].y;
             Array.Sort(sortedYs);
             float medianLocalY = sortedYs[sortedYs.Length / 2];
-            for (int i = 0; i < compactVerts.Count; i++)
-            {
-                Vector3 lv = compactVerts[i];
-                lv.y = medianLocalY;
-                compactVerts[i] = lv;
-            }
-            float medianWorldY = l2w.MultiplyPoint3x4(new Vector3(0f, medianLocalY, 0f)).y;
-
-            
-            
-            int preVerts = compactVerts.Count;
-            int preTris = compactTris.Length / 3;
-            Vector3[] compactVertsArr = compactVerts.ToArray();
-            float preMaxEdge = ComputeMaxEdgeMeters(compactVertsArr, compactTris, l2w);
-            bool isReservoir = string.Equals(goName, "reservoir1_visible", StringComparison.Ordinal);
-            Vector3[] reflLocalVerts;
-            int[] reflTris;
-            bool truncated;
-            int passesRun;
-            string truncReason;
-            if (isReservoir)
-            {
-                BuildUniformXZGrid(compactVertsArr, compactTris, l2w, medianLocalY, 100f,
-                    out reflLocalVerts, out reflTris, out truncated, out passesRun, out truncReason);
-            }
-            else
-            {
-                SubdivideForReflection(compactVertsArr, compactTris, l2w, MaxReflEdgeM, MaxReflVerts,
-                    out reflLocalVerts, out reflTris, out truncated, out passesRun, out truncReason);
-            }
-            float postMaxEdge = ComputeMaxEdgeMeters(reflLocalVerts, reflTris, l2w);
-
-            int rvCount = reflLocalVerts.Length;
-            Vector2[] reflUVs = new Vector2[rvCount];
-            Color32[] reflColors = new Color32[rvCount];
-            Color32 clear = new Color32(255, 255, 255, 0);
-            float minWY = float.MaxValue, maxWY = float.MinValue;
-            for (int i = 0; i < rvCount; i++)
-            {
-                Vector3 wp = l2w.MultiplyPoint3x4(reflLocalVerts[i]);
-                float y = wp.y + ReflYOffsetM;
-                reflColors[i] = clear;
-                if (y < minWY) minWY = y;
-                if (y > maxWY) maxWY = y;
-            }
-
-            Mesh reflMesh = new Mesh
-            {
-                name = "NO_InlandReflMesh_" + origMesh.name,
-                indexFormat = rvCount > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16,
-                hideFlags = HideFlags.HideAndDontSave
-            };
-            reflMesh.MarkDynamic();
-            reflMesh.vertices = reflLocalVerts;
-            reflMesh.uv = reflUVs;
-            reflMesh.colors32 = reflColors;
-            reflMesh.triangles = reflTris;
-            reflMesh.RecalculateBounds();
-
-            GameObject reflGo = new GameObject("NO_InlandRefl_" + goName)
-            {
-                layer = PhysicsLayers.Water,
-                hideFlags = HideFlags.HideAndDontSave
-            };
-            reflGo.transform.SetParent(mr.transform, false);
-            reflGo.transform.localPosition = new Vector3(0f, ReflYOffsetM / Mathf.Max(0.01f, mr.transform.lossyScale.y), 0f);
-            reflGo.transform.localRotation = Quaternion.identity;
-            reflGo.transform.localScale = Vector3.one;
-            MeshFilter reflMf = reflGo.AddComponent<MeshFilter>();
-            MeshRenderer reflRend = reflGo.AddComponent<MeshRenderer>();
-            reflRend.shadowCastingMode = ShadowCastingMode.Off;
-            reflRend.receiveShadows = false;
-            reflMf.sharedMesh = reflMesh;
-            if ((object)_reflSlots[0].Material != null) reflRend.sharedMaterial = _reflSlots[0].Material;
-            reflRend.enabled = false;
-
-            _entries.Add(new Entry
+            WaterSheet sheet = tilted ?? new WaterSheet(l2w.MultiplyPoint3x4(new Vector3(0f, medianLocalY, 0f)), Vector3.up);
+            Entry entry = new Entry
             {
                 VanillaRenderer = mr,
-                ReflGo = reflGo,
-                ReflRenderer = reflRend,
-                ReflMesh = reflMesh,
-                ReflLocalVerts = reflLocalVerts,
-                ReflUVs = reflUVs,
-                ReflColors = reflColors,
-                Truncated = truncated,
-                IsReservoir = isReservoir,
-                MedianLocalY = medianLocalY,
-                LiveSurfaceY = isReservoir ? (ReservoirGlobalPlaneY + Datum.originPosition.y) : medianWorldY,
-                AssignedReflSlot = -1
-            });
-
+                LocalAnchor = mr.transform.worldToLocalMatrix.MultiplyPoint3x4(sheet.Point),
+                Normal = sheet.Normal,
+                Sheet = sheet,
+                Surface = new Vector3[topTris.Count]
+            };
+            for (int i = 0; i < topTris.Count; i++) entry.Surface[i] = localVerts[topTris[i]];
+            entry.WorldToLocal = mr.transform.worldToLocalMatrix;
+            entry.IsPool = !tilted.HasValue && mr.gameObject.name == "reservoir"; 
+            entry.Buried = tilted.HasValue || mr.gameObject.name == "waterblock_river1";
+            Bounds localBounds = new Bounds(entry.Surface[0], Vector3.zero);
+            foreach (Vector3 v in entry.Surface) localBounds.Encapsulate(v);
+            entry.LocalCentre = localBounds.center;
+            BuildCells(entry, l2w);
+            _entries.Add(entry);
             if (NuclearOceanPlugin.IsDebugLogging)
             {
                 NuclearOceanPlugin.Log?.LogInfo(
-                    $"[InlandWaterSurface] Overlay '{goName}' rv={rvCount} tris={reflTris.Length / 3} truncated={truncated} wY={minWY:F1}..{maxWY:F1} (spread={maxWY - minWY:F2}m)");
+                    $"[InlandWaterSurface] Overlay '{mr.gameObject.name}' tris={topTris.Count / 3} y={sheet.Point.y:F1} tilt={Vector3.Angle(sheet.Normal, Vector3.up):F2}");
             }
         }
-
+        private static void BuildCells(Entry e, Matrix4x4 l2w)
+        {
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            foreach (Vector3 v in e.Surface)
+            {
+                Vector2 p = new Vector2(v.x, v.z);
+                min = Vector2.Min(min, p);
+                max = Vector2.Max(max, p);
+            }
+            float scaleX = new Vector3(l2w.m00, l2w.m10, l2w.m20).magnitude;
+            float scaleZ = new Vector3(l2w.m02, l2w.m12, l2w.m22).magnitude;
+            int nx = Mathf.Clamp(Mathf.CeilToInt((max.x - min.x) * scaleX / VisibilityCellM), 1, 1024);
+            int nz = Mathf.Clamp(Mathf.CeilToInt((max.y - min.y) * scaleZ / VisibilityCellM), 1, 1024);
+            Vector2 step = new Vector2(Mathf.Max(max.x - min.x, 1e-3f) / nx, Mathf.Max(max.y - min.y, 1e-3f) / nz);
+            bool[] cells = new bool[nx * nz];
+            for (int t = 0; t + 2 < e.Surface.Length; t += 3)
+            {
+                Vector2 a = new Vector2(e.Surface[t].x, e.Surface[t].z);
+                Vector2 b = new Vector2(e.Surface[t + 1].x, e.Surface[t + 1].z);
+                Vector2 c = new Vector2(e.Surface[t + 2].x, e.Surface[t + 2].z);
+                Vector2 lo = Vector2.Min(a, Vector2.Min(b, c)) - min, hi = Vector2.Max(a, Vector2.Max(b, c)) - min;
+                for (int iz = Mathf.Max(0, (int)(lo.y / step.y)); iz <= Mathf.Min(nz - 1, (int)(hi.y / step.y)); iz++)
+                {
+                    for (int ix = Mathf.Max(0, (int)(lo.x / step.x)); ix <= Mathf.Min(nx - 1, (int)(hi.x / step.x)); ix++)
+                    {
+                        Vector2 p = min + new Vector2((ix + 0.5f) * step.x, (iz + 0.5f) * step.y);
+                        if (PointInTri2D(p, a, b, c)) cells[iz * nx + ix] = true;
+                    }
+                }
+            }
+            e.Cells = cells;
+            e.CellsX = nx;
+            e.CellsZ = nz;
+            e.CellMin = min;
+            e.CellInvStep = new Vector2(1f / step.x, 1f / step.y);
+        }
+        private static bool PointInTri2D(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+        {
+            float d1 = (p.x - b.x) * (a.y - b.y) - (a.x - b.x) * (p.y - b.y);
+            float d2 = (p.x - c.x) * (b.y - c.y) - (b.x - c.x) * (p.y - c.y);
+            float d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
+            return !((d1 < 0f || d2 < 0f || d3 < 0f) && (d1 > 0f || d2 > 0f || d3 > 0f));
+        }
+        private static bool Alive(Entry e) =>
+            (object)e.VanillaRenderer != null && (UnityEngine.Object)e.VanillaRenderer != null && e.VanillaRenderer.gameObject.activeInHierarchy;
+        internal float SurfaceY(int index) => index >= 0 && index < _entries.Count ? _entries[index].Sheet.Point.y : float.MaxValue;
+        internal bool SameSheet(int a, int b) =>
+            a < _entries.Count && b < _entries.Count && _entries[a].Sheet.Matches(_entries[b].Sheet);
+        internal bool IsBuried(int index) => index >= 0 && index < _entries.Count && _entries[index].Buried;
+        internal bool TryHit(Vector3 origin, Vector3 dir, ref float distance, out int index)
+        {
+            index = -1;
+            if (!NuclearOceanPlugin.IsReservoirVisualEnabled) return false;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                Entry e = _entries[i];
+                if (!Alive(e)) continue;
+                float facing = Vector3.Dot(dir, e.Sheet.Normal);
+                if (facing >= -1e-4f) continue;
+                float t = -e.Sheet.Above(origin) / facing;
+                if (t <= 0f || t >= distance) continue;
+                Vector3 p = e.WorldToLocal.MultiplyPoint3x4(origin + dir * t);
+                int ix = Mathf.FloorToInt((p.x - e.CellMin.x) * e.CellInvStep.x);
+                int iz = Mathf.FloorToInt((p.z - e.CellMin.y) * e.CellInvStep.y);
+                if (ix < 0 || iz < 0 || ix >= e.CellsX || iz >= e.CellsZ || !e.Cells[iz * e.CellsX + ix]) continue;
+                distance = t;
+                index = i;
+            }
+            return index >= 0;
+        }
+        private bool _loggedEdge;
+        private void LogEdge(Material lake)
+        {
+            if (_loggedEdge || !NuclearOceanPlugin.IsDebugLogging) return;
+            _loggedEdge = true;
+            var log = new System.Text.StringBuilder($"[EdgeFade] '{lake.name}' shader='{lake.shader.name}'");
+            Shader shader = lake.shader;
+            for (int i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                string name = shader.GetPropertyName(i);
+                ShaderPropertyType type = shader.GetPropertyType(i);
+                if (type == ShaderPropertyType.Float || type == ShaderPropertyType.Range) log.Append($"\n  {name}={lake.GetFloat(name):R}");
+                else if (type == ShaderPropertyType.Color || type == ShaderPropertyType.Vector) log.Append($"\n  {name}={lake.GetVector(name):F4}");
+            }
+            Material overlay = _mirrors[0].Material;
+            if ((object)overlay != null)
+            {
+                log.Append($"\n  overlay shader='{overlay.shader.name}' hasFadeParams={overlay.HasProperty(PropSoftParams)} fadeParams={overlay.GetVector(PropSoftParams):F4}");
+                log.Append($" keywordOn={overlay.IsKeywordEnabled("_SOFTPARTICLES_ON")} keywords=[{string.Join(" ", overlay.shaderKeywords)}]");
+            }
+            Camera cam = Camera.main;
+            if (cam != null) log.Append($" cameraDepthMode={cam.depthTextureMode}");
+            NuclearOceanPlugin.Log?.LogInfo(log.ToString());
+        }
+        private void FadeShallowEdges(Material lake)
+        {
+            if (!lake.HasProperty(PropEdgeStrength)) return;
+            float strength = lake.GetFloat(PropEdgeStrength);
+            foreach (Mirror m in _mirrors)
+            {
+                if ((object)m.Material == null) continue;
+                m.Material.SetFloat(PropSoftEnabled, 1f);
+                m.Material.SetVector(PropSoftParams, new Vector4(0f, strength, 0f, 0f));
+                m.Material.EnableKeyword("_SOFTPARTICLES_ON");
+            }
+        }
         internal void SetBlockCountFromRescan(int blockCount)
         {
             _lastWaterBlockCount = blockCount;
         }
-
-        internal void RenderReflections(Camera cam, float seaY)
+        internal void RenderReflections(Camera cam, IReadOnlyList<int> targets)
         {
-            _ = seaY;
-            for (int i = 0; i < MaxReflPlanes; i++)
+            foreach (Mirror m in _mirrors) m.HasFrame = false;
+            for (int i = 0; i < _mirrors.Length; i++) _mirrors[i].Target = targets[i];
+            if (FrameDropProbe.OneMirror)
             {
-                if (_reflSlots[i] != null) _reflSlots[i].HasFrame = false;
+                bool kept = false;
+                foreach (Mirror m in _mirrors)
+                {
+                    if (kept) m.Target = WaterVisibility.None;
+                    kept |= m.Target >= 0;
+                }
             }
-
             if (!NuclearOceanPlugin.IsReservoirVisualEnabled || _entries.Count == 0 || (object)cam == null || (UnityEngine.Object)cam == null)
             {
                 return;
             }
-
             Vector3 camPos = cam.transform.position;
             GeometryUtility.CalculateFrustumPlanes(cam, _frustumPlanes);
-            for (int s = 0; s < MaxReflPlanes; s++)
+            foreach (Entry e in _entries)
             {
-                _bandCounts[s] = 0;
-                _bandSumY[s] = 0f;
-            }
-
-            int validCount = 0;
-            float bestDist0 = float.MaxValue;
-            float seedY0 = 0f;
-            for (int i = 0; i < _entries.Count; i++)
-            {
-                Entry e = _entries[i];
-                e.AssignedReflSlot = -1;
                 e.VisibleThisFrame = false;
-                if ((object)e.VanillaRenderer == null || (UnityEngine.Object)e.VanillaRenderer == null || !e.VanillaRenderer.gameObject.activeInHierarchy)
-                {
-                    continue;
-                }
-
-                Bounds wb = e.VanillaRenderer.bounds;
-                if (!GeometryUtility.TestPlanesAABB(_frustumPlanes, wb))
-                {
-                    continue;
-                }
-
-                e.VisibleThisFrame = true;
-                e.LastDistSq = wb.SqrDistance(camPos);
-                float liveY = e.IsReservoir
-                    ? (ReservoirGlobalPlaneY + Datum.originPosition.y)
-                    : e.VanillaRenderer.transform.TransformPoint(new Vector3(0f, e.MedianLocalY, 0f)).y;
-                e.LiveSurfaceY = liveY;
-
-                if (camPos.y <= liveY + 0.25f) continue;
-
-                validCount++;
-                if (e.LastDistSq < bestDist0)
-                {
-                    bestDist0 = e.LastDistSq;
-                    seedY0 = liveY;
-                }
+                if (!Alive(e)) continue;
+                Transform t = e.VanillaRenderer.transform;
+                e.Sheet = new WaterSheet(t.TransformPoint(e.LocalAnchor), e.Normal);
+                e.WorldToLocal = t.worldToLocalMatrix;
+                e.VisibleThisFrame = e.Sheet.Above(camPos) > 0.25f &&
+                    GeometryUtility.TestPlanesAABB(_frustumPlanes, e.VanillaRenderer.bounds);
             }
-
-            if (validCount == 0) return;
-
-            bool hasSeed1 = false;
-            float seedY1 = 0f;
-            float bestDist1 = float.MaxValue;
-            for (int i = 0; i < _entries.Count; i++)
+            foreach (Mirror m in _mirrors)
+            {
+                if (m.Target < 0 || m.Target >= _entries.Count || !_entries[m.Target].VisibleThisFrame) continue;
+                WaterSheet sheet = _entries[m.Target].Sheet;
+                long pools = PoolsAt(sheet); 
+                Renderer[] far = FarScenery(pools, sheet.Point.y);
+                SetRenderingOff(far, true);
+                bool rendered;
+                try
+                {
+                    rendered = m.Reflection.RenderTimed(cam, sheet, forceObliqueClip: true, area: ScreenArea(cam, sheet), lowestDetail: pools != 0);
+                }
+                finally
+                {
+                    SetRenderingOff(far, false);
+                }
+                if (!rendered) continue;
+                RenderTexture rt = m.Reflection.ReflectionTexture;
+                if ((object)rt == null || !rt.IsCreated()) continue;
+                m.HasFrame = true;
+                m.Sheet = sheet;
+                NuclearOceanRenderer.SetMatTexture(m.Material, _usesBaseMap, rt);
+            }
+        }
+        private MeshRenderer[] _scenery; 
+        private readonly Dictionary<long, Renderer[]> _farScenery = new Dictionary<long, Renderer[]>();
+        private long PoolsAt(WaterSheet sheet)
+        {
+            long pools = 0;
+            for (int i = 0; i < _entries.Count && i < 64; i++)
             {
                 Entry e = _entries[i];
-                if (!e.VisibleThisFrame || camPos.y <= e.LiveSurfaceY + 0.25f) continue;
-                if (Mathf.Abs(e.LiveSurfaceY - seedY0) <= 8f)
-                {
-                    e.AssignedReflSlot = 0;
-                    _bandSumY[0] += e.LiveSurfaceY;
-                    _bandCounts[0]++;
-                }
-                else if (e.LastDistSq < bestDist1)
-                {
-                    bestDist1 = e.LastDistSq;
-                    seedY1 = e.LiveSurfaceY;
-                    hasSeed1 = true;
-                }
+                if (!e.VisibleThisFrame || !sheet.Matches(e.Sheet)) continue;
+                if (!e.IsPool) return 0;
+                pools |= 1L << i;
             }
-
-            if (hasSeed1 && MaxReflPlanes > 1)
+            return pools;
+        }
+        private Renderer[] FarScenery(long pools, float planeY)
+        {
+            float radius = NuclearOceanPlugin.PoolSceneryRadiusM;
+            if (radius <= 0f || pools == 0) return null;
+            if (_farScenery.TryGetValue(pools, out Renderer[] cached)) return cached;
+            if (_scenery == null)
             {
-                for (int i = 0; i < _entries.Count; i++)
+                _scenery = System.Array.FindAll(UnityEngine.Object.FindObjectsOfType<MeshRenderer>(),
+                    r => (PhysicsLayers.StaticsMask & (1 << r.gameObject.layer)) != 0 && !r.forceRenderingOff);
+            }
+            var centres = new List<Vector3>();
+            for (int i = 0; i < _entries.Count && i < 64; i++)
+            {
+                if ((pools & (1L << i)) != 0) centres.Add(_entries[i].VanillaRenderer.transform.TransformPoint(_entries[i].LocalCentre));
+            }
+            var far = new List<Renderer>();
+            foreach (MeshRenderer r in _scenery)
+            {
+                if ((UnityEngine.Object)r == null) continue;
+                Bounds bounds = r.bounds;
+                if (centres.TrueForAll(c => bounds.SqrDistance(c) > radius * radius)) far.Add(r);
+            }
+            Renderer[] result = far.ToArray();
+            _farScenery[pools] = result;
+            if (NuclearOceanPlugin.IsDebugLogging)
+            {
+                NuclearOceanPlugin.Log?.LogInfo($"[PoolScenery] pools=0x{pools:X} y={planeY:F0} radius={radius:F0} hidden={result.Length} of {_scenery.Length} static renderers");
+            }
+            return result;
+        }
+        private static void SetRenderingOff(Renderer[] renderers, bool off)
+        {
+            if (renderers == null) return;
+            foreach (Renderer r in renderers)
+            {
+                if ((UnityEngine.Object)r != null) r.forceRenderingOff = off;
+            }
+        }
+        private Rect ScreenArea(Camera cam, WaterSheet sheet)
+        {
+            Matrix4x4 viewProj = cam.projectionMatrix * cam.worldToCameraMatrix;
+            float near = cam.nearClipPlane;
+            Vector2 min = Vector2.one, max = Vector2.zero;
+            foreach (Entry e in _entries)
+            {
+                if (!e.VisibleThisFrame || !sheet.Matches(e.Sheet)) continue;
+                Matrix4x4 l2w = e.VanillaRenderer.transform.localToWorldMatrix;
+                Vector3[] corners = e.Surface;
+                for (int t = 0; t + 2 < corners.Length; t += 3)
                 {
-                    Entry e = _entries[i];
-                    if (!e.VisibleThisFrame || e.AssignedReflSlot >= 0 || camPos.y <= e.LiveSurfaceY + 0.25f) continue;
-                    if (Mathf.Abs(e.LiveSurfaceY - seedY1) <= 8f)
+                    Vector4 prev = Clip(corners[t + 2]);
+                    for (int k = 0; k < 3; k++)
                     {
-                        e.AssignedReflSlot = 1;
-                        _bandSumY[1] += e.LiveSurfaceY;
-                        _bandCounts[1]++;
+                        Vector4 cur = Clip(corners[t + k]);
+                        if ((cur.w >= near) != (prev.w >= near)) Include(Vector4.LerpUnclamped(prev, cur, (near - prev.w) / (cur.w - prev.w)));
+                        if (cur.w >= near) Include(cur);
+                        prev = cur;
                     }
                 }
-            }
-
-            for (int s = 0; s < MaxReflPlanes; s++)
-            {
-                if (_bandCounts[s] <= 0 || _reflSlots[s].Reflection == null || _reflSlots[s].Material == null) continue;
-                float planeY = _bandSumY[s] / _bandCounts[s];
-                if (_reflSlots[s].Reflection.Render(cam, planeY, forceObliqueClip: true))
+                Vector4 Clip(Vector3 local)
                 {
-                    _reflSlots[s].HasFrame = true;
-                    _reflSlots[s].PlaneY = planeY;
-                    NuclearOceanRenderer.SetMatTexture(_reflSlots[s].Material, _reflSlots[s].UsesBaseMap, _reflSlots[s].Reflection.ReflectionTexture);
+                    Vector3 w = l2w.MultiplyPoint3x4(local);
+                    return viewProj * new Vector4(w.x, sheet.HeightAt(w.x, w.z), w.z, 1f);
                 }
             }
-        }
-
-        internal void HideWrappersAndRestoreVanilla()
-        {
-            for (int i = 0; i < _entries.Count; i++)
+            return Rect.MinMaxRect(min.x, min.y, max.x, max.y);
+            void Include(Vector4 c)
             {
-                Entry e = _entries[i];
-                if ((object)e.ReflRenderer != null) e.ReflRenderer.enabled = false;
+                Vector2 v = new Vector2(c.x / c.w * 0.5f + 0.5f, c.y / c.w * 0.5f + 0.5f);
+                min = Vector2.Min(min, v);
+                max = Vector2.Max(max, v);
             }
         }
-
-        internal bool UpdateAndPrepare(
-            Camera cam,
-            Vector3 camPos,
-            float seaY,
-            Vector3 datumOrigin,
-            bool wantWaves,
-            bool wantRefl,
-            NuclearOceanPlanarReflection oceanPlanarRefl,
-            Material oceanReflMat,
-            bool hasOceanReflFrame,
-            Color envReflTint,
-            float envReflInt,
-            Color envFoamColor,
-            float stormFactor,
-            float normalStrength,
-            float foamMaster,
-            float foamTex0WorldM,
-            float foamScrollUvPerSec,
-            float simTime)
+        internal void HideWrappersAndRestoreVanilla()
         {
-            _ = seaY;
-            _ = oceanPlanarRefl;
-            _ = oceanReflMat;
-            _ = hasOceanReflFrame;
-            _ = envFoamColor;
-            _ = normalStrength;
-            _ = foamMaster;
-            _ = foamTex0WorldM;
-            _ = foamScrollUvPerSec;
-            _ = simTime;
-
+            foreach (Mirror m in _mirrors)
+            {
+                MeshRenderer mr = m.Overlay?.Renderer;
+                if ((object)mr != null && (UnityEngine.Object)mr != null) mr.enabled = false;
+            }
+        }
+        internal bool UpdateAndPrepare(Camera cam, Vector3 camPos, Color envReflTint, float envReflInt, float stormFactor)
+        {
             WaterManager wm = SceneSingleton<WaterManager>.i;
             int blockCount = (object)wm != null && (UnityEngine.Object)wm != null ? WaterManager.GetWaterBlocks().waterBlocks.Length : 0;
             bool needsRescan = blockCount != _lastWaterBlockCount;
             if (needsRescan) _lastWaterBlockCount = blockCount;
-
             if (_entries.Count == 0) return needsRescan;
-
-            bool showRefl = wantWaves && wantRefl && NuclearOceanPlugin.IsReservoirVisualEnabled;
-            if (!showRefl)
+            bool showRefl = NuclearOceanPlugin.IsReservoirVisualEnabled && NuclearOceanPlugin.IsReflectionsEnabled;
+            if (!showRefl || FrameDropProbe.NoLakeOverlay || (object)cam == null || (UnityEngine.Object)cam == null ||
+                cam.cameraType != CameraType.Game || !ReferenceEquals(cam, Camera.main))
             {
                 HideWrappersAndRestoreVanilla();
                 return needsRescan;
             }
-
-            float reflMaster = Mathf.Clamp(
-                NuclearOceanPlugin.ReflectionIntensityValue * (envReflInt / 0.75f) * (1f - stormFactor * 0.30f),
-                0.30f, 0.45f);
-            float reflDistort = (NuclearOceanPlugin.ReflectionDistortionValue / 2.5f) * 0.038f;
-            float reflDistortU = reflDistort * 0.75f;
-            float reflDistortV = reflDistort * 1.50f;
-            float hqRadius = Mathf.Clamp(NuclearOceanPlugin.OceanDetailValue, 1, 5) * 0.10f * Mathf.Clamp(PlayerSettings.graphics.ShadowDistance, 500f, 15000f);
-            float fresnelPower = NuclearOceanPlugin.FresnelPowerValue;
-            float minFresnel = NuclearOceanPlugin.MinFresnelValue;
-            bool fastFresnelSq = Mathf.Abs(fresnelPower - 2f) < 0.01f;
-
-            bool fogOn = RenderSettings.fog;
-            FogMode fogMode = RenderSettings.fogMode;
-            float fogDensity = RenderSettings.fogDensity;
-            float fogStart = RenderSettings.fogStartDistance;
-            float fogInvSpan = 1f / Mathf.Max(RenderSettings.fogEndDistance - fogStart, 1f);
-
-            byte reflR = (byte)Mathf.Clamp(Mathf.RoundToInt(envReflTint.r * 255f), 0, 255);
-            byte reflG = (byte)Mathf.Clamp(Mathf.RoundToInt(envReflTint.g * 255f), 0, 255);
-            byte reflB = (byte)Mathf.Clamp(Mathf.RoundToInt(envReflTint.b * 255f), 0, 255);
-
-            Matrix4x4 rvp = cam.projectionMatrix * cam.worldToCameraMatrix;
-            float r00 = rvp.m00, r01 = rvp.m01, r02 = rvp.m02, r03 = rvp.m03;
-            float r10 = rvp.m10, r11 = rvp.m11, r12 = rvp.m12, r13 = rvp.m13;
-            float r30 = rvp.m30, r31 = rvp.m31, r32 = rvp.m32, r33 = rvp.m33;
-            float camX = camPos.x, camY = camPos.y, camZ = camPos.z;
-
-            for (int i = 0; i < _entries.Count; i++)
+            float reflMaster = Mathf.Max(0f,
+                NuclearOceanPlugin.ReflectionIntensityValue * (envReflInt / 0.75f) * (1f - stormFactor * 0.30f));
+            foreach (Mirror m in _mirrors)
             {
-                Entry e = _entries[i];
-                if ((object)e.VanillaRenderer == null || (UnityEngine.Object)e.VanillaRenderer == null || !e.VanillaRenderer.gameObject.activeInHierarchy)
-                {
-                    if ((object)e.ReflRenderer != null) e.ReflRenderer.enabled = false;
-                    continue;
-                }
-
-                e.LiveSurfaceY = e.IsReservoir
-                    ? (ReservoirGlobalPlaneY + datumOrigin.y)
-                    : e.VanillaRenderer.transform.TransformPoint(new Vector3(0f, e.MedianLocalY, 0f)).y;
-
-                bool hasRefl = false;
-                Material targetReflMat = null;
-                ReflSlot slot = null;
-                if (e.VisibleThisFrame && e.AssignedReflSlot >= 0 && e.AssignedReflSlot < MaxReflPlanes)
-                {
-                    slot = _reflSlots[e.AssignedReflSlot];
-                    
-                    if (slot.HasFrame && slot.Reflection != null && slot.Reflection.HasValidFrame && slot.Material != null &&
-                        Mathf.Abs(slot.PlaneY - e.LiveSurfaceY) <= 1.0f)
-                    {
-                        hasRefl = true;
-                        targetReflMat = slot.Material;
-                    }
-                }
-
-                float altFade = Mathf.Clamp01((camY - (e.LiveSurfaceY + 0.25f)) / 4.0f);
-                if (!hasRefl || altFade <= 0.001f)
-                {
-                    e.ReflRenderer.enabled = false;
-                    continue;
-                }
-
-                e.ReflRenderer.enabled = true;
-                if (!ReferenceEquals(e.ReflRenderer.sharedMaterial, targetReflMat))
-                {
-                    e.ReflRenderer.sharedMaterial = targetReflMat;
-                }
-
-                Matrix4x4 l2w = e.VanillaRenderer.transform.localToWorldMatrix;
-                int rvCount = e.ReflLocalVerts.Length;
-                float minWY = float.MaxValue, maxWY = float.MinValue;
-                float maxDu = 0f, maxDv = 0f;
-                for (int v = 0; v < rvCount; v++)
-                {
-                    Vector3 wp = l2w.MultiplyPoint3x4(e.ReflLocalVerts[v]);
-                    float wy = wp.y + ReflYOffsetM;
-                    if (wy < minWY) minWY = wy;
-                    if (wy > maxWY) maxWY = wy;
-
-                    float rw = r30 * wp.x + r31 * wp.y + r32 * wp.z + r33;
-                    if (rw <= 0.05f)
-                    {
-                        e.ReflUVs[v] = Vector2.zero;
-                        e.ReflColors[v] = new Color32(reflR, reflG, reflB, 0);
-                        continue;
-                    }
-
-                    float rx0 = wp.x - camX, ry0 = wp.y - camY, rz0 = wp.z - camZ;
-                    float dist3D = Mathf.Sqrt(rx0 * rx0 + ry0 * ry0 + rz0 * rz0);
-
-                    float fogVis = 1f;
-                    if (fogOn)
-                    {
-                        if (fogMode == FogMode.Linear) fogVis = 1f - (dist3D - fogStart) * fogInvSpan;
-                        else if (fogMode == FogMode.Exponential) fogVis = Mathf.Exp(-fogDensity * dist3D);
-                        else { float fd = fogDensity * dist3D; fogVis = Mathf.Exp(-(fd * fd)); }
-                        if (fogVis < 0f) fogVis = 0f; else if (fogVis > 1f) fogVis = 1f;
-                    }
-
-                    float invW = 0.5f / rw;
-                    float ru = (r00 * wp.x + r01 * wp.y + r02 * wp.z + r03) * invW + 0.5f;
-                    float rv = (r10 * wp.x + r11 * wp.y + r12 * wp.z + r13) * invW + 0.5f;
-
-                    float distCalm = 1f - dist3D * (1f / 2600f);
-                    if (reflDistort > 0.00001f && distCalm > 0f)
-                    {
-                        WaveField.Fft.SampleVisual(wp.x - datumOrigin.x, wp.z - datumOrigin.z, dist3D, hqRadius,
-                            out _, out _, out _, out float sx, out float sz, out _);
-                        float du = Mathf.Clamp(sx * reflDistortU * distCalm, -0.0025f, 0.0025f);
-                        float dv = Mathf.Clamp(sz * reflDistortV * distCalm, -0.0045f, 0.0045f);
-                        ru += du;
-                        rv += dv;
-                        float adu = Mathf.Abs(du);
-                        float adv = Mathf.Abs(dv);
-                        if (adu > maxDu) maxDu = adu;
-                        if (adv > maxDv) maxDv = adv;
-                    }
-
-                    if (ru < 0.002f) ru = 0.002f; else if (ru > 0.998f) ru = 0.998f;
-                    if (rv < 0.002f) rv = 0.002f; else if (rv > 0.998f) rv = 0.998f;
-                    e.ReflUVs[v] = new Vector2(ru, rv);
-
-                    float ndotv = dist3D > 1e-4f ? Mathf.Clamp01((camY - wp.y) / dist3D) : 1f;
-                    float oneMinus = 1f - ndotv;
-                    float fresPow = fastFresnelSq ? (oneMinus * oneMinus) : Mathf.Pow(oneMinus, fresnelPower);
-                    float fresnel = Mathf.Clamp01(minFresnel + (1f - minFresnel) * fresPow);
-
-                    float alpha = Mathf.Clamp01(fresnel * reflMaster * fogVis * altFade);
-                    e.ReflColors[v] = new Color32(reflR, reflG, reflB, (byte)(alpha * 255f + 0.5f));
-                }
-
-                e.ReflMesh.SetUVs(0, e.ReflUVs, 0, rvCount, NuclearOceanRenderer.FastMeshUpdateFlags);
-                e.ReflMesh.SetColors(e.ReflColors, 0, rvCount, NuclearOceanRenderer.FastMeshUpdateFlags);
-
-                if (NuclearOceanPlugin.IsDebugLogging &&
-                    Time.unscaledTime >= _nextReflFullLogTime &&
-                    string.Equals(e.VanillaRenderer.gameObject.name, "reservoir1_visible", StringComparison.Ordinal))
-                {
-                    _nextReflFullLogTime = Time.unscaledTime + 2.0f;
-                    byte minA = 255, maxA = 0;
-                    float minU = float.MaxValue, maxU = float.MinValue, minV = float.MaxValue, maxV = float.MinValue;
-                    for (int v = 0; v < rvCount; v++)
-                    {
-                        byte a = e.ReflColors[v].a;
-                        if (a < minA) minA = a;
-                        if (a > maxA) maxA = a;
-                        float u = e.ReflUVs[v].x, vv = e.ReflUVs[v].y;
-                        if (u < minU) minU = u; if (u > maxU) maxU = u;
-                        if (vv < minV) minV = vv; if (vv > maxV) maxV = vv;
-                    }
-                    int matQ = targetReflMat.renderQueue;
-                    string srcB = targetReflMat.HasProperty(PropSrcBlend) ? targetReflMat.GetFloat(PropSrcBlend).ToString("F0") : "n/a";
-                    string dstB = targetReflMat.HasProperty(PropDstBlend) ? targetReflMat.GetFloat(PropDstBlend).ToString("F0") : "n/a";
-                    bool hasLit = Shader.Find("Universal Render Pipeline/Lit") != null;
-                    bool hasParticlesLit = Shader.Find("Universal Render Pipeline/Particles/Lit") != null;
-                    NuclearOceanPlugin.Log?.LogInfo(
-                        $"[InlandReflFull] en={e.ReflRenderer.enabled} isVis={e.ReflRenderer.isVisible} rv={rvCount} truncated={e.Truncated} " +
-                        $"alpha={minA}..{maxA} U={minU:F3}..{maxU:F3} V={minV:F3}..{maxV:F3} wY={minWY:F2}..{maxWY:F2} spread={maxWY - minWY:F3}m " +
-                        $"slot={e.AssignedReflSlot} planeY={slot.PlaneY:F1} camY={camY:F1} datumY={datumOrigin.y:F1} reflMaster={reflMaster:F2} " +
-                        $"matQ={matQ} srcB={srcB} dstB={dstB} maxDu={maxDu:F5} maxDv={maxDv:F5} hasLit={hasLit} hasParticlesLit={hasParticlesLit}");
-                }
+                m.AltFade = m.HasFrame ? Mathf.Clamp01((m.Sheet.Above(camPos) - 0.25f) / 4.0f) : 0f;
+                m.Reflect = false;
+                if (m.AltFade <= 0.001f || m.Target < 0 || m.Target >= _entries.Count || !Alive(_entries[m.Target])) continue;
+                Entry target = _entries[m.Target];
+                Vector3 anchor = target.VanillaRenderer.transform.TransformPoint(target.LocalAnchor);
+                m.Reflect = Mathf.Abs(anchor.y - m.Sheet.Point.y) <= 1.0f;
             }
-
+            long overlayStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            bool any = false;
+            for (int i = 0; i < _mirrors.Length; i++)
+            {
+                Mirror m = _mirrors[i];
+                bool begun = false;
+                float basePlaneY = 0f;
+                foreach (Entry e in _entries)
+                {
+                    if (!e.VisibleThisFrame || !Alive(e)) continue;
+                    Transform t = e.VanillaRenderer.transform;
+                    e.Sheet = new WaterSheet(t.TransformPoint(e.LocalAnchor), e.Normal);
+                    int owner = -1;
+                    for (int k = 0; k < _mirrors.Length && owner < 0; k++)
+                    {
+                        if (_mirrors[k].Reflect && _mirrors[k].Sheet.Matches(e.Sheet)) owner = k;
+                    }
+                    if (Mathf.Max(owner, 0) != i) continue;
+                    if (!begun)
+                    {
+                        begun = any = true;
+                        basePlaneY = e.Sheet.Point.y + ReflYOffsetM;
+                        m.Overlay.Begin(cam, camPos, basePlaneY, envReflTint, reflMaster, m.AltFade);
+                    }
+                    WaterSheet raised = new WaterSheet(e.Sheet.Point + Vector3.up * ReflYOffsetM, e.Normal);
+                    m.Overlay.Add(e.Surface, t.localToWorldMatrix, raised, basePlaneY, owner >= 0);
+                }
+                if (begun) m.Overlay.End();
+                else m.Overlay.Renderer.enabled = false;
+            }
+            if (any) NuclearOceanPlanarReflection.CountOverlay(System.Diagnostics.Stopwatch.GetTimestamp() - overlayStart);
             return needsRescan;
         }
-
-        private static float ComputeMaxEdgeMeters(Vector3[] localVerts, int[] tris, Matrix4x4 l2w)
-        {
-            float maxSq = 0f;
-            for (int t = 0; t + 2 < tris.Length; t += 3)
-            {
-                Vector3 wa = l2w.MultiplyPoint3x4(localVerts[tris[t]]);
-                Vector3 wb = l2w.MultiplyPoint3x4(localVerts[tris[t + 1]]);
-                Vector3 wc = l2w.MultiplyPoint3x4(localVerts[tris[t + 2]]);
-                float e0 = (wb - wa).sqrMagnitude;
-                float e1 = (wc - wb).sqrMagnitude;
-                float e2 = (wa - wc).sqrMagnitude;
-                float m = Mathf.Max(e0, Mathf.Max(e1, e2));
-                if (m > maxSq) maxSq = m;
-            }
-            return Mathf.Sqrt(maxSq);
-        }
-
-        private static void BuildUniformXZGrid(
-            Vector3[] srcLocalVerts,
-            int[] srcTris,
-            Matrix4x4 l2w,
-            float flatLocalY,
-            float cellMeters,
-            out Vector3[] outLocalVerts,
-            out int[] outTris,
-            out bool truncated,
-            out int passesRun,
-            out string truncReason)
-        {
-            truncated = false;
-            passesRun = 1;
-            truncReason = "uniform_grid";
-
-            float minX = float.MaxValue, maxX = float.MinValue;
-            float minZ = float.MaxValue, maxZ = float.MinValue;
-            for (int i = 0; i < srcLocalVerts.Length; i++)
-            {
-                Vector3 v = srcLocalVerts[i];
-                if (v.x < minX) minX = v.x;
-                if (v.x > maxX) maxX = v.x;
-                if (v.z < minZ) minZ = v.z;
-                if (v.z > maxZ) maxZ = v.z;
-            }
-
-            float scaleX = Mathf.Max(0.01f, new Vector3(l2w.m00, l2w.m10, l2w.m20).magnitude);
-            float scaleZ = Mathf.Max(0.01f, new Vector3(l2w.m02, l2w.m12, l2w.m22).magnitude);
-            float stepX = cellMeters / scaleX;
-            float stepZ = cellMeters / scaleZ;
-
-            int nx = Mathf.Clamp(Mathf.CeilToInt((maxX - minX) / stepX), 1, 512);
-            int nz = Mathf.Clamp(Mathf.CeilToInt((maxZ - minZ) / stepZ), 1, 512);
-            stepX = (maxX - minX) / nx;
-            stepZ = (maxZ - minZ) / nz;
-
-            
-            int triCount = srcTris.Length / 3;
-            float[] tMinX = new float[triCount], tMaxX = new float[triCount];
-            float[] tMinZ = new float[triCount], tMaxZ = new float[triCount];
-            Vector2[] ta = new Vector2[triCount], tb = new Vector2[triCount], tc = new Vector2[triCount];
-            for (int t = 0; t < triCount; t++)
-            {
-                Vector3 va = srcLocalVerts[srcTris[t * 3]];
-                Vector3 vb = srcLocalVerts[srcTris[t * 3 + 1]];
-                Vector3 vc = srcLocalVerts[srcTris[t * 3 + 2]];
-                ta[t] = new Vector2(va.x, va.z);
-                tb[t] = new Vector2(vb.x, vb.z);
-                tc[t] = new Vector2(vc.x, vc.z);
-                tMinX[t] = Mathf.Min(va.x, Mathf.Min(vb.x, vc.x));
-                tMaxX[t] = Mathf.Max(va.x, Mathf.Max(vb.x, vc.x));
-                tMinZ[t] = Mathf.Min(va.z, Mathf.Min(vb.z, vc.z));
-                tMaxZ[t] = Mathf.Max(va.z, Mathf.Max(vb.z, vc.z));
-            }
-
-            Dictionary<long, int> vertMap = new Dictionary<long, int>(4096);
-            List<Vector3> verts = new List<Vector3>(4096);
-            List<int> tris = new List<int>(8192);
-            int stride = nx + 1;
-
-            int GetGridVert(int ix, int iz)
-            {
-                long key = ((long)iz * stride) + ix;
-                if (vertMap.TryGetValue(key, out int idx)) return idx;
-                idx = verts.Count;
-                vertMap[key] = idx;
-                verts.Add(new Vector3(minX + ix * stepX, flatLocalY, minZ + iz * stepZ));
-                return idx;
-            }
-
-            bool[] keep = new bool[nx * nz];
-            for (int iz = 0; iz < nz; iz++)
-            {
-                float z0 = minZ + iz * stepZ;
-                float z1 = z0 + stepZ;
-                float cz = z0 + 0.5f * stepZ;
-                for (int ix = 0; ix < nx; ix++)
-                {
-                    float x0 = minX + ix * stepX;
-                    float x1 = x0 + stepX;
-                    float cx = x0 + 0.5f * stepX;
-                    bool inside = false;
-                    for (int t = 0; t < triCount; t++)
-                    {
-                        if (x1 < tMinX[t] || x0 > tMaxX[t] || z1 < tMinZ[t] || z0 > tMaxZ[t]) continue;
-                        if (PointInTri2D(cx, cz, ta[t], tb[t], tc[t]) ||
-                            PointInTri2D(x0, z0, ta[t], tb[t], tc[t]) ||
-                            PointInTri2D(x1, z0, ta[t], tb[t], tc[t]) ||
-                            PointInTri2D(x0, z1, ta[t], tb[t], tc[t]) ||
-                            PointInTri2D(x1, z1, ta[t], tb[t], tc[t]))
-                        {
-                            inside = true;
-                            break;
-                        }
-                    }
-                    if (inside) keep[iz * nx + ix] = true;
-                }
-            }
-
-            
-            for (int iz = 0; iz < nz; iz++)
-            {
-                for (int ix = 0; ix < nx; ix++)
-                {
-                    bool emit = keep[iz * nx + ix];
-                    if (!emit)
-                    {
-                        int yMin = iz > 0 ? iz - 1 : 0;
-                        int yMax = iz + 1 < nz ? iz + 1 : nz - 1;
-                        int xMin = ix > 0 ? ix - 1 : 0;
-                        int xMax = ix + 1 < nx ? ix + 1 : nx - 1;
-                        for (int dy = yMin; dy <= yMax && !emit; dy++)
-                        {
-                            for (int dx = xMin; dx <= xMax; dx++)
-                            {
-                                if (keep[dy * nx + dx])
-                                {
-                                    emit = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if (!emit) continue;
-
-                    int v00 = GetGridVert(ix, iz);
-                    int v10 = GetGridVert(ix + 1, iz);
-                    int v01 = GetGridVert(ix, iz + 1);
-                    int v11 = GetGridVert(ix + 1, iz + 1);
-                    tris.Add(v00); tris.Add(v01); tris.Add(v10);
-                    tris.Add(v10); tris.Add(v01); tris.Add(v11);
-                }
-            }
-
-            outLocalVerts = verts.ToArray();
-            outTris = tris.ToArray();
-        }
-
-        private static bool PointInTri2D(float px, float pz, Vector2 a, Vector2 b, Vector2 c)
-        {
-            float d1 = (px - b.x) * (a.y - b.y) - (a.x - b.x) * (pz - b.y);
-            float d2 = (px - c.x) * (b.y - c.y) - (b.x - c.x) * (pz - c.y);
-            float d3 = (px - a.x) * (c.y - a.y) - (c.x - a.x) * (pz - a.y);
-            bool hasNeg = (d1 < 0f) || (d2 < 0f) || (d3 < 0f);
-            bool hasPos = (d1 > 0f) || (d2 > 0f) || (d3 > 0f);
-            return !(hasNeg && hasPos);
-        }
-
-        private static void SubdivideForReflection(
-            Vector3[] srcLocalVerts,
-            int[] srcTris,
-            Matrix4x4 l2w,
-            float maxEdgeMeters,
-            int maxVerts,
-            out Vector3[] outLocalVerts,
-            out int[] outTris,
-            out bool truncated,
-            out int passesRun,
-            out string truncReason)
-        {
-            List<Vector3> verts = new List<Vector3>(srcLocalVerts);
-            List<int> tris = new List<int>(srcTris);
-            float maxEdgeSq = maxEdgeMeters * maxEdgeMeters;
-            Dictionary<long, int> midCache = new Dictionary<long, int>(1024);
-            truncated = false;
-            passesRun = 0;
-            truncReason = "none";
-
-            for (int pass = 0; pass < 16 && verts.Count < maxVerts; pass++)
-            {
-                passesRun = pass + 1;
-                midCache.Clear();
-                List<int> nextTris = new List<int>(tris.Count);
-                bool anySplit = false;
-
-                for (int t = 0; t + 2 < tris.Count; t += 3)
-                {
-                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
-                    Vector3 wa = l2w.MultiplyPoint3x4(verts[a]);
-                    Vector3 wb = l2w.MultiplyPoint3x4(verts[b]);
-                    Vector3 wc = l2w.MultiplyPoint3x4(verts[c]);
-                    float e0 = (wb - wa).sqrMagnitude;
-                    float e1 = (wc - wb).sqrMagnitude;
-                    float e2 = (wa - wc).sqrMagnitude;
-                    float maxE = Mathf.Max(e0, Mathf.Max(e1, e2));
-                    if (maxE > maxEdgeSq)
-                    {
-                        if (verts.Count < maxVerts)
-                        {
-                            anySplit = true;
-                            if (e0 >= e1 && e0 >= e2)
-                            {
-                                int m = GetMid(a, b, verts, midCache);
-                                nextTris.Add(a); nextTris.Add(m); nextTris.Add(c);
-                                nextTris.Add(m); nextTris.Add(b); nextTris.Add(c);
-                            }
-                            else if (e1 >= e2)
-                            {
-                                int m = GetMid(b, c, verts, midCache);
-                                nextTris.Add(a); nextTris.Add(b); nextTris.Add(m);
-                                nextTris.Add(a); nextTris.Add(m); nextTris.Add(c);
-                            }
-                            else
-                            {
-                                int m = GetMid(c, a, verts, midCache);
-                                nextTris.Add(a); nextTris.Add(b); nextTris.Add(m);
-                                nextTris.Add(m); nextTris.Add(b); nextTris.Add(c);
-                            }
-                            continue;
-                        }
-                        if (!truncated)
-                        {
-                            truncReason = $"hitMaxVerts({maxVerts})_pass{passesRun}_tri{t / 3}";
-                        }
-                        truncated = true;
-                    }
-                    nextTris.Add(a); nextTris.Add(b); nextTris.Add(c);
-                }
-
-                tris = nextTris;
-                if (!anySplit) break;
-            }
-
-            if (!truncated && verts.Count >= maxVerts)
-            {
-                truncReason = $"reachedMaxVerts({maxVerts})_atPass{passesRun}";
-            }
-
-            outLocalVerts = verts.ToArray();
-            outTris = tris.ToArray();
-        }
-
-        private static int GetMid(int a, int b, List<Vector3> verts, Dictionary<long, int> cache)
-        {
-            long lo = a < b ? a : b;
-            long hi = a < b ? b : a;
-            long key = (lo << 32) | (uint)hi;
-            if (cache.TryGetValue(key, out int idx)) return idx;
-            idx = verts.Count;
-            verts.Add((verts[a] + verts[b]) * 0.5f);
-            cache[key] = idx;
-            return idx;
-        }
-
-        private static bool ReadMeshData(Mesh srcMesh, out Vector3[] verts, out int[][] subTris)
+        internal static bool ReadMeshData(Mesh srcMesh, out Vector3[] verts, out int[][] subTris)
         {
             verts = null;
             subTris = null;
             int subCount = srcMesh.subMeshCount;
             subTris = new int[subCount][];
-
             if (srcMesh.isReadable)
             {
                 verts = srcMesh.vertices;
@@ -960,10 +568,8 @@ namespace NuclearOcean
                     subTris[s] = tris;
                 }
             }
-
             return verts != null && verts.Length > 0;
         }
-
         private static bool TryReadGpuMeshBuffers(Mesh mesh, out Vector3[] verts, out int[] indices)
         {
             verts = null;
@@ -976,14 +582,12 @@ namespace NuclearOcean
                 VertexAttributeFormat fmt = mesh.GetVertexAttributeFormat(VertexAttribute.Position);
                 int stride = mesh.GetVertexBufferStride(0);
                 if (posOffset < 0 || stride < 6) return false;
-
                 using (GraphicsBuffer vb = mesh.GetVertexBuffer(0))
                 using (GraphicsBuffer ib = mesh.GetIndexBuffer())
                 {
                     if (vb == null || ib == null || vb.count <= 0 || ib.count < 3) return false;
                     byte[] vBytes = new byte[vb.count * stride];
                     vb.GetData(vBytes);
-
                     int vCount = vb.count;
                     verts = new Vector3[vCount];
                     if (fmt == VertexAttributeFormat.Float32)
@@ -1013,7 +617,6 @@ namespace NuclearOcean
                         verts = null;
                         return false;
                     }
-
                     int idxCount = ib.count;
                     indices = new int[idxCount];
                     if (mesh.indexFormat == IndexFormat.UInt32 || ib.stride == 4)
@@ -1040,21 +643,17 @@ namespace NuclearOcean
                 return false;
             }
         }
-
         public void Dispose()
         {
             Clear();
-            for (int i = 0; i < MaxReflPlanes; i++)
+            DestroySafe(ref _depthMat);
+            foreach (Mirror m in _mirrors)
             {
-                if (_reflSlots[i] != null)
-                {
-                    _reflSlots[i].Reflection?.Dispose();
-                    _reflSlots[i].Reflection = null;
-                    DestroySafe(ref _reflSlots[i].Material);
-                }
+                m.Reflection.Dispose();
+                m.Overlay.Dispose();
+                DestroySafe(ref m.Material);
             }
         }
-
         private static void DestroySafe<T>(ref T obj) where T : UnityEngine.Object
         {
             if ((object)obj != null && (UnityEngine.Object)obj != null)

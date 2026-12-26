@@ -1,19 +1,8 @@
 using System;
 using System.Runtime.CompilerServices;
 using UnityEngine;
-
 namespace NuclearOcean
 {
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     internal static class ShallowDepthField
     {
         private const int GridSize = 96;
@@ -23,8 +12,6 @@ namespace NuclearOcean
         private const float MaxProbeDepthMeters = 45.0f;
         private const float ContactFoamDepthMeters = 2.20f;
         private const int TimeSliceRowsPerStep = 24;
-
-        
         private static float[] _depthMeters;
         private static float[] _dryLandMask; 
         private static float[] _edgeFoam;
@@ -41,8 +28,6 @@ namespace NuclearOcean
         private static float _centerGZ;
         private static bool _valid;
         private static bool _hasSeabed;
-
-        
         private static float[] _workDepth;
         private static float[] _workDryLand;
         private static float[] _prevDryLand;
@@ -56,7 +41,6 @@ namespace NuclearOcean
         private static bool _hasPrev;
         private static float _prevOriginGX;
         private static float _prevOriginGZ;
-
         private static bool _sliceInProgress;
         private static int _sliceNextRow;
         private static int _sliceSeabedCount;
@@ -66,10 +50,8 @@ namespace NuclearOcean
         private static float _sliceOriginGZ;
         private static Vector3 _sliceDatumOrigin;
         private static float _sliceSeaY;
-
         private static float _nextRebuildTime;
         private static float _forceRefreshAtTime;
-
         internal static void Reset()
         {
             _valid = false;
@@ -79,7 +61,6 @@ namespace NuclearOcean
             _nextRebuildTime = 0f;
             _forceRefreshAtTime = 0f;
         }
-
         internal static void NotifyMapLoaded()
         {
             _valid = false;
@@ -89,24 +70,20 @@ namespace NuclearOcean
             _nextRebuildTime = 0f;
             _forceRefreshAtTime = Time.time + 1.5f;
         }
-
         internal static void EnsureSynced(Vector3 camPos, Vector3 datumOrigin, float seaY, float targetRadiusMeters)
         {
             float targetHalfSpan = Mathf.Clamp(targetRadiusMeters, 600f, 15000f);
             if (camPos.y - seaY > targetHalfSpan + 4500f) return;
-
             if (_sliceInProgress)
             {
                 StepTimeSlicedBuild();
                 return;
             }
-
             float now = Time.time;
             float camGX = camPos.x - datumOrigin.x;
             float camGZ = camPos.z - datumOrigin.z;
             bool forceRefresh = _forceRefreshAtTime > 0f && now >= _forceRefreshAtTime;
             bool rangeChanged = _valid && Mathf.Abs(targetHalfSpan - _halfSpanMeters) > Mathf.Max(_halfSpanMeters * 0.10f, 80f);
-
             if (!_valid)
             {
                 if (forceRefresh) _forceRefreshAtTime = 0f;
@@ -114,7 +91,6 @@ namespace NuclearOcean
                 RebuildOrScroll(camGX, camGZ, datumOrigin, seaY, targetHalfSpan, allowScroll: false, timeSlice: false);
                 return;
             }
-
             if (forceRefresh || rangeChanged)
             {
                 if (forceRefresh) _forceRefreshAtTime = 0f;
@@ -122,7 +98,6 @@ namespace NuclearOcean
                 RebuildOrScroll(camGX, camGZ, datumOrigin, seaY, targetHalfSpan, allowScroll: false, timeSlice: true);
                 return;
             }
-
             if (now >= _nextRebuildTime)
             {
                 float moveThresh = _cellMeters * 10f;
@@ -135,7 +110,6 @@ namespace NuclearOcean
                 }
             }
         }
-
         private static void EnsureBuffers()
         {
             const int total = GridSize * GridSize;
@@ -158,7 +132,6 @@ namespace NuclearOcean
                 _hasPrev = false;
             }
         }
-
         private static void RebuildOrScroll(float camGX, float camGZ, Vector3 datumOrigin, float seaY, float targetHalfSpan, bool allowScroll, bool timeSlice)
         {
             EnsureBuffers();
@@ -166,20 +139,17 @@ namespace NuclearOcean
             float invCell = 1f / cellM;
             float newOriginGX = Mathf.Floor((camGX - targetHalfSpan) * invCell) * cellM;
             float newOriginGZ = Mathf.Floor((camGZ - targetHalfSpan) * invCell) * cellM;
-
             if (allowScroll && _hasPrev && Mathf.Abs(cellM - _prevCellMeters) < 0.05f)
             {
                 int shiftX = Mathf.RoundToInt((newOriginGX - _prevOriginGX) * invCell);
                 int shiftZ = Mathf.RoundToInt((newOriginGZ - _prevOriginGZ) * invCell);
                 if (shiftX == 0 && shiftZ == 0) return;
-
                 if (Mathf.Abs(shiftX) <= 36 && Mathf.Abs(shiftZ) <= 36)
                 {
                     ScrollAndProbeExposed(newOriginGX, newOriginGZ, shiftX, shiftZ, datumOrigin, seaY, cellM, targetHalfSpan);
                     return;
                 }
             }
-
             _sliceCellMeters = cellM;
             _sliceHalfSpanMeters = targetHalfSpan;
             _sliceOriginGX = newOriginGX;
@@ -189,7 +159,6 @@ namespace NuclearOcean
             _sliceNextRow = 0;
             _sliceSeabedCount = 0;
             _sliceInProgress = true;
-
             if (!timeSlice)
             {
                 while (_sliceInProgress) StepTimeSlicedBuild();
@@ -199,7 +168,6 @@ namespace NuclearOcean
                 StepTimeSlicedBuild();
             }
         }
-
         private static void ScrollAndProbeExposed(float newOriginGX, float newOriginGZ, int shiftX, int shiftZ, Vector3 datumOrigin, float seaY, float cellM, float halfSpanM)
         {
             const int n = GridSize;
@@ -214,7 +182,6 @@ namespace NuclearOcean
             Vector3 checkHalf = new Vector3(tileHalfSpan, (checkTop - checkBot) * 0.5f, tileHalfSpan);
             int mask = PhysicsLayers.StaticsMask;
             int seabedCount = 0;
-
             for (int tz = 0; tz < n; tz += tileStep)
             {
                 int tzEnd = Mathf.Min(tz + tileStep, n);
@@ -225,7 +192,6 @@ namespace NuclearOcean
                     int oldMaxX = (txEnd - 1) + shiftX;
                     int oldMinZ = tz + shiftZ;
                     int oldMaxZ = (tzEnd - 1) + shiftZ;
-
                     if (oldMinX >= 0 && oldMaxX < n && oldMinZ >= 0 && oldMaxZ < n)
                     {
                         for (int iz = tz; iz < tzEnd; iz++)
@@ -242,11 +208,9 @@ namespace NuclearOcean
                         }
                         continue;
                     }
-
                     float tcx = newOriginGX + tx * cellM + tileCenterOffset + datumOrigin.x;
                     float tcz = newOriginGZ + tz * cellM + tileCenterOffset + datumOrigin.z;
                     bool hasHit = Physics.CheckBox(new Vector3(tcx, checkCenterY, tcz), checkHalf, Quaternion.identity, mask, QueryTriggerInteraction.Ignore);
-
                     for (int iz = tz; iz < tzEnd; iz++)
                     {
                         int dstRow = iz * n;
@@ -263,14 +227,12 @@ namespace NuclearOcean
                                 if (d < MaxProbeDepthMeters) seabedCount++;
                                 continue;
                             }
-
                             if (!hasHit)
                             {
                                 _workDepth[dstRow + ix] = MaxProbeDepthMeters;
                                 _workDryLand[dstRow + ix] = 0f;
                                 continue;
                             }
-
                             float wx = newOriginGX + ix * cellM + datumOrigin.x;
                             if (Physics.Raycast(new Vector3(wx, rayY, wz), Vector3.down, out RaycastHit hit, rayDist, mask, QueryTriggerInteraction.Ignore))
                             {
@@ -288,16 +250,13 @@ namespace NuclearOcean
                     }
                 }
             }
-
             Publish(newOriginGX, newOriginGZ, cellM, halfSpanM, seabedCount);
         }
-
         private static void StepTimeSlicedBuild()
         {
             const int n = GridSize;
             int rowStart = _sliceNextRow;
             int rowEnd = Mathf.Min(rowStart + TimeSliceRowsPerStep, n);
-
             const int tileStep = 4;
             float cellM = _sliceCellMeters;
             float tileHalfSpan = tileStep * cellM * 0.5f + 4f;
@@ -311,7 +270,6 @@ namespace NuclearOcean
             float checkCenterY = (checkTop + checkBot) * 0.5f;
             Vector3 checkHalf = new Vector3(tileHalfSpan, (checkTop - checkBot) * 0.5f, tileHalfSpan);
             int mask = PhysicsLayers.StaticsMask;
-
             for (int tz = rowStart; tz < rowEnd; tz += tileStep)
             {
                 int tzEnd = Mathf.Min(tz + tileStep, rowEnd);
@@ -320,7 +278,6 @@ namespace NuclearOcean
                 {
                     int txEnd = Mathf.Min(tx + tileStep, n);
                     float tcx = _sliceOriginGX + tx * cellM + tileCenterOffset + datumOrigin.x;
-
                     if (!Physics.CheckBox(new Vector3(tcx, checkCenterY, tcz), checkHalf, Quaternion.identity, mask, QueryTriggerInteraction.Ignore))
                     {
                         for (int iz = tz; iz < tzEnd; iz++)
@@ -334,7 +291,6 @@ namespace NuclearOcean
                         }
                         continue;
                     }
-
                     for (int iz = tz; iz < tzEnd; iz++)
                     {
                         float wz = _sliceOriginGZ + iz * cellM + datumOrigin.z;
@@ -358,7 +314,6 @@ namespace NuclearOcean
                     }
                 }
             }
-
             _sliceNextRow = rowEnd;
             if (_sliceNextRow >= n)
             {
@@ -366,7 +321,6 @@ namespace NuclearOcean
                 Publish(_sliceOriginGX, _sliceOriginGZ, cellM, _sliceHalfSpanMeters, _sliceSeabedCount);
             }
         }
-
         private static void Smooth3x3(float[] src, float[] dst)
         {
             for (int y = 0; y < GridSize; y++)
@@ -387,7 +341,6 @@ namespace NuclearOcean
                 }
             }
         }
-
         private static void Publish(float newOriginGX, float newOriginGZ, float cellM, float halfSpanM, int seabedCount)
         {
             const int total = GridSize * GridSize;
@@ -397,10 +350,6 @@ namespace NuclearOcean
             _prevOriginGZ = newOriginGZ;
             _prevCellMeters = cellM;
             _hasPrev = true;
-
-            
-            
-            
             for (int i = 0; i < total; i++)
             {
                 float rawD = _workDepth[i];
@@ -421,16 +370,11 @@ namespace NuclearOcean
             Smooth3x3(_workEdgeTmp, _workEdgeFoam);
             for (int i = 0; i < total; i++)
             {
-                
                 float v = _workEdgeFoam[i] * 1.45f;
                 _workEdgeFoam[i] = v > 1f ? 1f : v;
             }
-
-            
             Smooth3x3(_workDepth, _smoothDepth);
             Smooth3x3(_smoothDepth, _workDepth);
-
-            
             float inv2Cell = 0.5f / Mathf.Max(cellM, 1e-3f);
             for (int y = 0; y < GridSize; y++)
             {
@@ -458,10 +402,6 @@ namespace NuclearOcean
                     }
                 }
             }
-
-            
-            
-            
             for (int y = 0; y < GridSize; y++)
             {
                 int ym = y > 0 ? y - 1 : 0;
@@ -486,27 +426,21 @@ namespace NuclearOcean
                     _workDryLand[idx] = hasOpenNeighbor ? 0f : 1f;
                 }
             }
-
             float[] oldDepth = _depthMeters;
             _depthMeters = _workDepth;
             _workDepth = oldDepth;
-
             float[] oldDry = _dryLandMask;
             _dryLandMask = _workDryLand;
             _workDryLand = oldDry;
-
             float[] oldFoam = _edgeFoam;
             _edgeFoam = _workEdgeFoam;
             _workEdgeFoam = oldFoam;
-
             float[] oldDirX = _shoreDirX;
             _shoreDirX = _workDirX;
             _workDirX = oldDirX;
-
             float[] oldDirZ = _shoreDirZ;
             _shoreDirZ = _workDirZ;
             _workDirZ = oldDirZ;
-
             _cellMeters = cellM;
             _invCellMeters = 1f / cellM;
             _halfSpanMeters = halfSpanM;
@@ -519,7 +453,6 @@ namespace NuclearOcean
             _hasSeabed = seabedCount > 0;
             _valid = true;
         }
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void SampleGrid(float gx, float gz, out float d, out float dryLand, out float edgeFoam, out float dirX, out float dirZ)
         {
@@ -532,7 +465,6 @@ namespace NuclearOcean
                 dirZ = 0f;
                 return;
             }
-
             float rdx = gx - _centerGX;
             float rdz = gz - _centerGZ;
             float radSq = rdx * rdx + rdz * rdz;
@@ -546,13 +478,11 @@ namespace NuclearOcean
                 dirZ = 0f;
                 return;
             }
-
             float fx = (gx - _originGX) * _invCellMeters;
             float fz = (gz - _originGZ) * _invCellMeters;
             const float maxIdx = GridSize - 1.0001f;
             if (fx < 0f) fx = 0f; else if (fx > maxIdx) fx = maxIdx;
             if (fz < 0f) fz = 0f; else if (fz > maxIdx) fz = maxIdx;
-
             int x0 = (int)fx;
             int z0 = (int)fz;
             int x1 = x0 + 1 < GridSize ? x0 + 1 : x0;
@@ -565,23 +495,18 @@ namespace NuclearOcean
             float w10 = tx * omz;
             float w01 = omx * tz;
             float w11 = tx * tz;
-
             int r0 = z0 * GridSize;
             int r1 = z1 * GridSize;
             float[] dArr = _depthMeters;
             d = dArr[r0 + x0] * w00 + dArr[r0 + x1] * w10 + dArr[r1 + x0] * w01 + dArr[r1 + x1] * w11;
-
             float[] dryArr = _dryLandMask;
             dryLand = dryArr[r0 + x0] * w00 + dryArr[r0 + x1] * w10 + dryArr[r1 + x0] * w01 + dryArr[r1 + x1] * w11;
-
             float[] fArr = _edgeFoam;
             edgeFoam = fArr[r0 + x0] * w00 + fArr[r0 + x1] * w10 + fArr[r1 + x0] * w01 + fArr[r1 + x1] * w11;
-
             float[] dxArr = _shoreDirX;
             float[] dzArr = _shoreDirZ;
             dirX = dxArr[r0 + x0] * w00 + dxArr[r0 + x1] * w10 + dxArr[r1 + x0] * w01 + dxArr[r1 + x1] * w11;
             dirZ = dzArr[r0 + x0] * w00 + dzArr[r0 + x1] * w10 + dzArr[r1 + x0] * w01 + dzArr[r1 + x1] * w11;
-
             float coreRad = _coreRadiusMeters;
             if (radSq > coreRad * coreRad)
             {
@@ -596,27 +521,17 @@ namespace NuclearOcean
                 dirZ *= omFade;
             }
         }
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static float SampleDepthMeters(float gx, float gz)
         {
             SampleGrid(gx, gz, out float d, out _, out _, out _, out _);
             return d;
         }
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void SampleShallow(float gx, float gz, out float waveScale, out float opacity, out float contactFoam)
         {
             SampleShallow(gx, gz, out waveScale, out opacity, out contactFoam, out _, out _, out _);
         }
-
-        
-        
-        
-        
-        
-        
-        
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void SampleShallow(
             float gx, float gz,
@@ -631,7 +546,6 @@ namespace NuclearOcean
                 contactFoam = 0f;
                 return;
             }
-
             if (depthM <= 30f)
             {
                 waveScale = 0.20f + 0.02f * depthM;
@@ -645,10 +559,6 @@ namespace NuclearOcean
             {
                 waveScale = 1f;
             }
-
-            
-            
-            
             if (dryLand > 0.001f)
             {
                 float currentSS = WaveField.CurrentSeaState > 0.01f ? WaveField.CurrentSeaState : 0.01f;
@@ -658,7 +568,6 @@ namespace NuclearOcean
                 float tDry = Mathf.Clamp01(dryLand);
                 waveScale = waveScale + (interiorScale - waveScale) * tDry;
             }
-
             opacity = depthM >= 1f ? 1f : (0.50f + 0.50f * depthM);
             contactFoam = edgeFoam * 0.92f * (1f - Mathf.Clamp01((dryLand - 0.5f) * 2f));
         }

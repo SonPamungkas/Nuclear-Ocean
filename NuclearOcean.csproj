@@ -4,7 +4,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>NuclearOcean</AssemblyName>
     <Product>NuclearOcean</Product>
-    <Version>1.0.0</Version>
+    <Version>1.0.2</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <RootNamespace>NuclearOcean</RootNamespace>
@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="NuclearOceanAssets\Textures\*.sptex" />
+    <EmbeddedResource Include="NuclearOceanAssets\Spray\*.bgra.gz" />
     <EmbeddedResource Include="NuclearOceanAssets\Config\environment_water.ini" />
   </ItemGroup>
 
@@ -47,6 +48,10 @@
     </Reference>
     <Reference Include="UnityEngine.ParticleSystemModule">
       <HintPath>$(GameAssemblyPath)\UnityEngine.ParticleSystemModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Unity.RenderPipelines.Core.Runtime">
+      <HintPath>$(GameAssemblyPath)\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Unity.RenderPipelines.Universal.Runtime">
