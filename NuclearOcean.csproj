@@ -4,15 +4,20 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>NuclearOcean</AssemblyName>
     <Product>NuclearOcean</Product>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <RootNamespace>NuclearOcean</RootNamespace>
     <GameAssemblyPath Condition="'$(GameAssemblyPath)' == ''">..\..\COMPILER_HERE\game</GameAssemblyPath>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- On disk only: the mod does not load these -->
+    <UnusedTextures>NuclearOceanAssets\Textures\CameraRippleTexture.sptex;NuclearOceanAssets\Textures\Caustics.sptex;NuclearOceanAssets\Textures\OceanOverlay*.sptex;NuclearOceanAssets\Textures\*_CETO_nm.sptex;NuclearOceanAssets\Textures\bowwave_normal.sptex;NuclearOceanAssets\Textures\bowwave_nuclearsub.sptex;NuclearOceanAssets\Textures\bowwave_tanker.sptex;NuclearOceanAssets\Textures\bowwave_tanker_normal.sptex;NuclearOceanAssets\Textures\bowwave_tx*.sptex;NuclearOceanAssets\Textures\caustic_1_001.sptex;NuclearOceanAssets\Textures\foam_0*.sptex;NuclearOceanAssets\Textures\mastwave.sptex</UnusedTextures>
+  </PropertyGroup>
+
   <ItemGroup>
-    <EmbeddedResource Include="NuclearOceanAssets\Textures\*.sptex" />
+    <EmbeddedResource Include="NuclearOceanAssets\Textures\*.sptex" Exclude="$(UnusedTextures)" />
     <EmbeddedResource Include="NuclearOceanAssets\Spray\*.bgra.gz" />
     <EmbeddedResource Include="NuclearOceanAssets\Config\environment_water.ini" />
   </ItemGroup>
