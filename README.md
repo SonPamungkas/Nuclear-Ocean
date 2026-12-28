@@ -15,9 +15,11 @@ Replaces Nuclear Option's ocean visuals and water physics with an FFT wave ocean
 <img width="1917" height="1198" alt="Screenshot 2026-12-20 061953" src="https://github.com/user-attachments/assets/3ce5f3b1-bea2-415c-8b22-ade8223eddc8" />
 <img width="1917" height="1077" alt="Screenshot 2026-12-18 220757" src="https://github.com/user-attachments/assets/886d33e4-b1ba-4c14-ab84-478dc28d6183" />
 
-## Disclaimer: AI Slop were used on top of my Human Slop
+## Disclaimer: AI Slop were used on top of my Human Slop (1.0.0 - 1.0.2)
 - 60% Human Slop: Design direction, feature scope, in-game testing, visual tuning, codebase, physics
 - 40% AI Slop: Debugging, refactoring and optimization (Not by much)
+
+## Starting from 1.0.3 it's pure human slop
   
 ## Features
 - **Physics (`1. Physics`)**
