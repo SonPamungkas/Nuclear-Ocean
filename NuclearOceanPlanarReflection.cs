@@ -77,7 +77,6 @@ internal sealed class ReflectionClipPass
 			data.HasColor = color.IsValid();
 			builder.UseRendererList(in data.Mark);
 			builder.UseRendererList(in data.Redraw);
-			builder.UseAllGlobalTextures(true);
 			if (data.HasColor) builder.SetRenderAttachment(color, 0, AccessFlags.Write);
 			builder.SetRenderAttachmentDepth(depth, AccessFlags.Write);
 			builder.AllowPassCulling(false);

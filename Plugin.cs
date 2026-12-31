@@ -3,13 +3,15 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using UnityEngine;
+using UnityEngine.SceneManagement;
 namespace NuclearOcean;
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public sealed class NuclearOceanPlugin : BaseUnityPlugin
 {
 	public const string PluginGuid = "neutral.nuclearocean";
 	public const string PluginName = "Nuclear Ocean";
-	public const string PluginVersion = "1.0.3";
+	public const string PluginVersion = "1.0.4";
 	internal static ManualLogSource Log { get; private set; }
 	internal static NuclearOceanPlugin Instance { get; private set; }
 	internal static ConfigEntry<bool> PhysicsEnabled;
@@ -121,6 +123,7 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 		Log = Logger;
 		BindConfiguration();
 		NuclearOceanAssetLoader.Initialize();
+		SceneManager.sceneLoaded += (_, _) => DrawParticlesTwoSided();
 		_harmony = new Harmony(PluginGuid);
 		try
 		{
@@ -133,6 +136,12 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 		{
 			Log.LogError($"Failed to apply Harmony patches: {ex}");
 		}
+	}
+	private static void DrawParticlesTwoSided()
+	{
+		foreach (Material mat in Resources.FindObjectsOfTypeAll<Material>())
+			if (mat.shader.name.Contains("Particles/") && mat.HasFloat("_Cull"))
+				mat.SetFloat("_Cull", 0f);
 	}
 	private void OnDestroy()
 	{

@@ -110,6 +110,7 @@ internal static class TsunamiSpray
 		if ((object)mat == null) return null;
 		Shader lit = Shader.Find("Universal Render Pipeline/Particles/Lit");
 		if ((object)lit != null) mat.shader = lit;
+		mat.SetFloat("_Cull", 0f);
 		mat.renderQueue = queue;
 		NuclearOceanRenderer.SetMatTexture(mat, usesBaseMap, LoadTexture(textureName, size));
 		return mat;
