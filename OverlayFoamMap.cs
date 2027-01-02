@@ -3,7 +3,11 @@ using System.Collections.Generic;
 using NuclearOcean.NuclearOceanFoam;
 using UnityEngine;
 using UnityEngine.Rendering;
+
 namespace NuclearOcean;
+
+
+
 internal sealed class OverlayFoamMap : IDisposable
 {
 	private const int MaxWidth = 1280;
@@ -12,23 +16,28 @@ internal sealed class OverlayFoamMap : IDisposable
 	private const int LaceCells = 16;
 	private const int LaceSide = LaceCells + 1;
 	private const float RangeM = 6500f;
+
 	private static readonly Color32 White = new Color32(255, 255, 255, 255);
+
 	private readonly CommandBuffer _cmd = new CommandBuffer { name = "SP_OverlayFoamMap" };
 	private readonly Vector3[] _verts = new Vector3[MaxQuads * 4];
 	private readonly Color32[] _colors = new Color32[MaxQuads * 4];
 	private readonly Vector3[] _laceVerts = new Vector3[LaceSide * LaceSide];
 	private readonly Vector2[] _laceUVs = new Vector2[LaceSide * LaceSide];
 	private readonly NuclearOceanOverlaySystem.DownwashStamp[] _downwashes = new NuclearOceanOverlaySystem.DownwashStamp[16];
+
 	private readonly Material _targetMat;
 	private readonly bool _targetUsesBaseMap;
 	private Material _addMat, _multiplyMat, _overMat;
 	private readonly bool _usesBaseMap;
 	private Mesh _quadMesh, _laceMesh;
 	private RenderTexture _hdr, _rt;
+
 	private Matrix4x4 _view, _proj;
 	private Vector3 _camPos, _datum;
 	private float _seaY;
 	private int _quads;
+
 	internal OverlayFoamMap(Material target, bool targetUsesBaseMap)
 	{
 		_targetMat = target;
@@ -37,6 +46,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		_multiplyMat = CreateMaterial("SP_OverlayMultiplyMat", BlendMode.DstColor, BlendMode.Zero, BlendMode.DstAlpha, BlendMode.Zero, out _);
 		_overMat = CreateMaterial("SP_OverlayBowMat", BlendMode.SrcAlpha, BlendMode.OneMinusSrcAlpha, BlendMode.One, BlendMode.OneMinusSrcAlpha, out _);
 		NuclearOceanRenderer.SetMatTexture(_multiplyMat, _usesBaseMap, NuclearOceanAssetLoader.WakeLacyModulator);
+
 		Vector2[] uvs = new Vector2[MaxQuads * 4];
 		int[] tris = new int[MaxQuads * 6];
 		for (int q = 0; q < MaxQuads; q++)
@@ -49,10 +59,12 @@ internal sealed class OverlayFoamMap : IDisposable
 			tris[t + 3] = v; tris[t + 4] = v + 2; tris[t + 5] = v + 3;
 		}
 		_quadMesh = CreateMesh("SP_OverlayBatchMesh", _verts, uvs, _colors, tris);
+
 		Color32[] white = new Color32[_laceVerts.Length];
 		Array.Fill(white, White);
 		_laceMesh = CreateMesh("SP_OverlayModPlaneMesh", _laceVerts, _laceUVs, white, NuclearOceanRenderer.BuildGridTriangles(LaceCells, LaceCells));
 	}
+
 	private static Material CreateMaterial(string name, BlendMode src, BlendMode dst, BlendMode srcAlpha, BlendMode dstAlpha, out bool usesBaseMap)
 	{
 		Material mat = NuclearOceanRenderer.CreateTransparentUnlitMaterial(name, (int)RenderQueue.Transparent, out usesBaseMap);
@@ -62,6 +74,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		if (mat.HasProperty("_Cull")) mat.SetInt("_Cull", (int)CullMode.Off);
 		return mat;
 	}
+
 	private static Mesh CreateMesh(string name, Vector3[] verts, Vector2[] uvs, Color32[] colors, int[] tris)
 	{
 		Mesh mesh = new Mesh { name = name, hideFlags = HideFlags.HideAndDontSave };
@@ -73,6 +86,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		mesh.bounds = NuclearOceanRenderer.HugeBounds;
 		return mesh;
 	}
+
 	internal bool Render(
 		Camera cam, Vector3 camPos, float seaY, Vector3 datumOrigin,
 		ShipHullState.ShipWaveStamp[] ships, int shipCount,
@@ -80,19 +94,23 @@ internal sealed class OverlayFoamMap : IDisposable
 		NuclearOceanOverlaySystem.SplashRing[] splashes, int splashCount)
 	{
 		if (_addMat == null || _multiplyMat == null || _overMat == null) return false;
+
 		bool trails = NuclearOceanFoamTranslator.HasFoamOverlays
 			&& (NuclearOceanPlugin.SternFoamAlphaValue > 0.01f || NuclearOceanPlugin.HullFoamAlphaValue > 0.01f);
 		bool boil = shipCount > 0 && NuclearOceanPlugin.OverlayFoamMaxAlphaValue > 0.01f;
 		bool downwash = NuclearOceanPlugin.IsDownwashOverlayEnabled && NuclearOceanOverlaySystem.ActiveDownwashCount > 0;
 		if (!trails && !boil && !downwash && explosionCount == 0 && splashCount == 0) return false;
+
 		EnsureTargets(cam);
 		_camPos = camPos;
 		_datum = datumOrigin;
 		_seaY = seaY;
 		_view = cam.worldToCameraMatrix;
+		
 		_proj = GL.GetGPUProjectionMatrix(cam.projectionMatrix, renderIntoTexture: false);
 		float foam = NuclearOceanPlugin.FoamIntensityNorm;
 		RenderTexture prevRT = RenderTexture.active;
+
 		bool any = false;
 		if (trails)
 		{
@@ -109,8 +127,10 @@ internal sealed class OverlayFoamMap : IDisposable
 		{
 			ClearTarget(_rt);
 		}
+
 		if (boil) any |= StampBoil(ships, shipCount, foam);
 		if (downwash) any |= StampDownwash(foam);
+
 		if (explosionCount > 0)
 		{
 			for (int i = 0; i < explosionCount; i++)
@@ -132,6 +152,7 @@ internal sealed class OverlayFoamMap : IDisposable
 			}
 			any |= Flush(_rt, _overMat, NuclearOceanAssetLoader.WipeAlphaCeto);
 		}
+
 		if (splashCount > 0)
 		{
 			for (int i = 0; i < splashCount; i++)
@@ -147,9 +168,11 @@ internal sealed class OverlayFoamMap : IDisposable
 			}
 			any |= Flush(_rt, _overMat, NuclearOceanAssetLoader.SplashWipe);
 		}
+
 		Graphics.SetRenderTarget(prevRT);
 		return any;
 	}
+
 	private bool StampTrails(bool propwash, Texture2D tex, float alphaScale, float lengthScale)
 	{
 		List<WaveOverlay> overlays = NuclearOceanFoamTranslator.ActiveFoamOverlays;
@@ -166,12 +189,15 @@ internal sealed class OverlayFoamMap : IDisposable
 		}
 		return any | Flush(_hdr, _addMat, tex);
 	}
+
 	private void MultiplyLace()
 	{
 		float scale = Mathf.Max(NuclearOceanPlugin.FoamTex0ScaleValue, 0.05f);
 		float scroll = WaveField.SimTime * NuclearOceanPlugin.FoamTex0ScrollSpeedValue / scale;
 		float scrollU = scroll * WaveField.WindDirectionXZ.x, scrollV = scroll * WaveField.WindDirectionXZ.y;
 		float invTile = 1f / (scale * NuclearOceanOceanFoamConstants.NuclearOceanMetersPerUnit);
+
+		
 		for (int z = 0, i = 0; z < LaceSide; z++)
 		{
 			float nz = z * (2f / LaceCells) - 1f;
@@ -188,6 +214,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		_laceMesh.SetUVs(0, _laceUVs);
 		Draw(_hdr, _laceMesh, _multiplyMat);
 	}
+
 	private bool StampBoil(ShipHullState.ShipWaveStamp[] ships, int shipCount, float foam)
 	{
 		float now = WaveField.SimTime;
@@ -198,17 +225,20 @@ internal sealed class OverlayFoamMap : IDisposable
 			float speedFrac = Mathf.Clamp01((st.ForwardSpeed - 2.0f) / 10f);
 			float alpha = speedFrac * 0.78f * foam;
 			if (alpha < 0.02f) continue;
+
 			int hulls = Mathf.Max(st.BowCount, 1);
 			float beam = hulls > 1 ? st.HalfBeam / (hulls * 1.65f) : st.HalfBeam;
 			float shift = -(st.HalfLength * 0.94f + beam * 0.65f);
 			float halfW = beam * 0.72f + 1.5f, halfL = beam * 1.05f + 2.5f;
 			float rate = Mathf.Lerp(0.60f, 1.25f, speedFrac);
+
 			for (int b = 0; b < hulls; b++)
 			{
 				float bx = b == 0 ? st.BowX0 : b == 1 ? st.BowX1 : st.BowX2;
 				float wx = st.GlobalX + st.FwdX * shift + st.RightX * bx + _datum.x;
 				float wz = st.GlobalZ + st.FwdZ * shift + st.RightZ * bx + _datum.z;
 				if (!InRange(wx, wz)) continue;
+
 				for (int phase = 0; phase < 2; phase++)
 				{
 					float t = (now * rate + phase * 0.5f + b * 0.27f) % 1f;
@@ -226,6 +256,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		}
 		return Flush(_rt, _overMat, NuclearOceanAssetLoader.SplashCeto ?? NuclearOceanAssetLoader.WaterCircleCeto);
 	}
+
 	private bool StampDownwash(float foam)
 	{
 		int count = NuclearOceanOverlaySystem.CopyActiveDownwashes(_downwashes);
@@ -240,21 +271,25 @@ internal sealed class OverlayFoamMap : IDisposable
 		}
 		return Flush(_rt, _overMat, NuclearOceanAssetLoader.HeliHover);
 	}
+
 	private void Ring(float gx, float gz, float radius, float minRadius, float alpha, Color32 tint)
 	{
 		alpha = Mathf.Clamp01(alpha);
 		if (alpha < 0.02f || radius < minRadius) return;
 		Quad(gx + _datum.x, gz + _datum.z, 1f, 0f, 0f, 1f, radius, radius, alpha, tint);
 	}
+
 	private bool InRange(float wx, float wz)
 	{
 		float dx = wx - _camPos.x, dz = wz - _camPos.z;
 		return dx * dx + dz * dz <= RangeM * RangeM;
 	}
+
 	private void Quad(float wx, float wz, float rightX, float rightZ, float fwdX, float fwdZ, float halfW, float halfL, float alpha, Color32 tint)
 	{
 		if (InRange(wx, wz)) AddQuad(wx, wz, rightX, rightZ, fwdX, fwdZ, halfW, halfL, alpha, tint);
 	}
+
 	private void AddQuad(float wx, float wz, float rightX, float rightZ, float fwdX, float fwdZ, float halfW, float halfL, float alpha, Color32 tint)
 	{
 		if (_quads >= MaxQuads) return;
@@ -267,6 +302,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		tint.a = NuclearOceanRenderer.ToByte(alpha);
 		_colors[v] = _colors[v + 1] = _colors[v + 2] = _colors[v + 3] = tint;
 	}
+
 	private bool Flush(RenderTexture target, Material mat, Texture2D tex)
 	{
 		int quads = _quads;
@@ -279,6 +315,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		Draw(target, _quadMesh, mat);
 		return true;
 	}
+
 	private void Draw(RenderTexture target, Mesh mesh, Material mat)
 	{
 		_cmd.Clear();
@@ -287,6 +324,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		_cmd.DrawMesh(mesh, Matrix4x4.identity, mat, 0, 0);
 		Graphics.ExecuteCommandBuffer(_cmd);
 	}
+
 	private void ClearTarget(RenderTexture target)
 	{
 		_cmd.Clear();
@@ -294,16 +332,19 @@ internal sealed class OverlayFoamMap : IDisposable
 		_cmd.ClearRenderTarget(false, true, Color.clear);
 		Graphics.ExecuteCommandBuffer(_cmd);
 	}
+
 	private void EnsureTargets(Camera cam)
 	{
 		int w = Mathf.Clamp(cam.pixelWidth, 512, MaxWidth), h = Mathf.Clamp(cam.pixelHeight, 512, MaxHeight);
 		if (_rt != null && _hdr != null && _rt.width == w && _rt.height == h) return;
+
 		ReleaseTargets();
 		RenderTextureFormat hdr = SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf) ? RenderTextureFormat.ARGBHalf : RenderTextureFormat.ARGB32;
 		_hdr = CreateTarget("SP_Ceto_Overlay_FoamMap_HDR", w, h, hdr, RenderTextureReadWrite.Linear);
 		_rt = CreateTarget("SP_Ceto_Overlay_FoamMap", w, h, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default);
 		NuclearOceanRenderer.SetMatTexture(_targetMat, _targetUsesBaseMap, _rt);
 	}
+
 	private static RenderTexture CreateTarget(string name, int w, int h, RenderTextureFormat format, RenderTextureReadWrite readWrite)
 	{
 		RenderTexture rt = new RenderTexture(w, h, 0, format, readWrite)
@@ -317,6 +358,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		rt.Create();
 		return rt;
 	}
+
 	private void ReleaseTargets()
 	{
 		if (_hdr != null) _hdr.Release();
@@ -324,6 +366,7 @@ internal sealed class OverlayFoamMap : IDisposable
 		NuclearOceanRenderer.DestroySafe(ref _hdr);
 		NuclearOceanRenderer.DestroySafe(ref _rt);
 	}
+
 	public void Dispose()
 	{
 		ReleaseTargets();

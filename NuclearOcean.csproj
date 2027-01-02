@@ -4,7 +4,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>NuclearOcean</AssemblyName>
     <Product>NuclearOcean</Product>
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <RootNamespace>NuclearOcean</RootNamespace>
@@ -20,6 +20,7 @@
     <EmbeddedResource Include="NuclearOceanAssets\Textures\*.sptex" Exclude="$(UnusedTextures)" />
     <EmbeddedResource Include="NuclearOceanAssets\Spray\*.bgra.gz" />
     <EmbeddedResource Include="NuclearOceanAssets\Config\environment_water.ini" />
+    <EmbeddedResource Include="lightstreaks" LogicalName="lightstreaks" />
   </ItemGroup>
 
   <ItemGroup>
@@ -45,6 +46,10 @@
     </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>$(GameAssemblyPath)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AssetBundleModule">
+      <HintPath>$(GameAssemblyPath)\UnityEngine.AssetBundleModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.PhysicsModule">

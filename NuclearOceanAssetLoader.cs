@@ -6,7 +6,9 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using UnityEngine;
+
 namespace NuclearOcean;
+
 internal static class NuclearOceanAssetLoader
 {
 	private struct SkyOceanLightingBand
@@ -14,12 +16,14 @@ internal static class NuclearOceanAssetLoader
 		public float MinSunAngle, MaxSunAngle, ReflectionIntensity;
 		public Color ReflectionTint, FoamColor;
 	}
+
 	internal static Texture2D WaterBubbles { get; private set; }
 	internal static Texture2D WaterFoam { get; private set; }
 	internal static Texture2D CetoHullwakeSmooth { get; private set; }
 	internal static Texture2D CetoPropwashMask { get; private set; }
 	internal static Texture2D WakeLacyModulator { get; private set; }
 	internal static Texture2D SeamlessWaterFoamTile { get; private set; }
+
 	internal static Texture2D HeliHover { get; private set; }
 	internal static Texture2D BlastAlphaCeto { get; private set; }
 	internal static Texture2D WaterCircleCeto { get; private set; }
@@ -35,24 +39,31 @@ internal static class NuclearOceanAssetLoader
 	internal static Texture2D ImpactWaterSplash { get; private set; }
 	internal static Texture2D ImpactJetWater { get; private set; }
 	internal static Texture2D DeepOceanAlbedo { get; private set; }
+
 	private static float[] _propwashAlpha, _hullwakeAlpha;
 	private static int _propwashW, _propwashH, _hullwakeW, _hullwakeH;
 	private static float[] _bowWaveMask, _bowWaveHm, _tankerMask, _tankerHm, _subHm;
 	private static int _bowWaveMaskW, _bowWaveMaskH, _bowWaveHmW, _bowWaveHmH;
 	private static int _tankerMaskW, _tankerMaskH, _tankerHmW, _tankerHmH, _subHmW, _subHmH;
+
 	private static readonly List<Texture2D> AllTextures = new List<Texture2D>(24);
 	private static SkyOceanLightingBand[] _bands = Array.Empty<SkyOceanLightingBand>();
 	private static bool _initialized;
+
 	internal static int LoadedTextureCount => AllTextures.Count;
 	internal static int LightingBandCount => _bands.Length;
+
 	internal static void Initialize()
 	{
 		if (_initialized) return;
 		_initialized = true;
+
 		Assembly asm = Assembly.GetExecutingAssembly();
 		string[] names = asm.GetManifestResourceNames();
+
 		WaterBubbles = LoadTexture(asm, names, "WaterBubbles.sptex", TextureWrapMode.Repeat, linear: false, decodeCpuMip: true, 512, out float[] wbMap, out int wbW, out int wbH);
 		WaterFoam = LoadTexture(asm, names, "WaterFoam.sptex", TextureWrapMode.Repeat, linear: false, decodeCpuMip: true, 512, out float[] wfMap, out int wfW, out int wfH);
+
 		LoadCpuMapOnly(asm, names, "bowwave_hm.sptex", 64, out _bowWaveHm, out _bowWaveHmW, out _bowWaveHmH);
 		LoadCpuMapOnly(asm, names, "bowwave_mask.sptex", 64, out _bowWaveMask, out _bowWaveMaskW, out _bowWaveMaskH);
 		LoadCpuMapOnly(asm, names, "bowwave_tanker_hm.sptex", 64, out _tankerHm, out _tankerHmW, out _tankerHmH);
@@ -60,12 +71,14 @@ internal static class NuclearOceanAssetLoader
 		LoadCpuMapOnly(asm, names, "bowwave_nuclearsub_hm.sptex", 64, out _subHm, out _subHmW, out _subHmH);
 		LoadCpuMapOnly(asm, names, "Ceto_Propwash.sptex", 64, out _propwashAlpha, out _propwashW, out _propwashH);
 		LoadCpuMapOnly(asm, names, "Ceto_Hullwake.sptex", 64, out _hullwakeAlpha, out _hullwakeW, out _hullwakeH);
+
 		HeliHover = LoadTexture(asm, names, "helihover.sptex", TextureWrapMode.Clamp, linear: false);
 		BlastAlphaCeto = LoadTexture(asm, names, "blast_alpha_CETO.sptex", TextureWrapMode.Clamp, linear: false);
 		WaterCircleCeto = LoadTexture(asm, names, "WaterCircle_CETO.sptex", TextureWrapMode.Clamp, linear: false);
 		SplashCeto = LoadTexture(asm, names, "splash_CETO.sptex", TextureWrapMode.Clamp, linear: false);
 		SplashWipe = LoadTexture(asm, names, "splash_wipe.sptex", TextureWrapMode.Clamp, linear: false);
 		WipeAlphaCeto = LoadTexture(asm, names, "wipe_alpha_CETO.sptex", TextureWrapMode.Clamp, linear: false);
+
 		WaterSpike1 = LoadTexture(asm, names, "Water_Spike_1.sptex", TextureWrapMode.Clamp, linear: false);
 		WaterSpike2 = LoadTexture(asm, names, "Water_Spike_2.sptex", TextureWrapMode.Clamp, linear: false);
 		WaterSpike1Old = LoadTexture(asm, names, "Water_Spike_1_old.sptex", TextureWrapMode.Clamp, linear: false);
@@ -74,17 +87,21 @@ internal static class NuclearOceanAssetLoader
 		ImpactWaterCloud = LoadTexture(asm, names, "ImpactWaterCloud.sptex", TextureWrapMode.Clamp, linear: false);
 		ImpactWaterSplash = LoadTexture(asm, names, "ImpactWaterSplash.sptex", TextureWrapMode.Clamp, linear: false);
 		ImpactJetWater = LoadTexture(asm, names, "ImpactJetWater.sptex", TextureWrapMode.Clamp, linear: false);
+
 		DeepOceanAlbedo = CreateDeepOceanAlbedo();
 		BuildHighResWakeTextures(wbMap, wbW, wbH, wfMap, wfW, wfH);
 		LoadEnvironmentLighting(asm, names);
 	}
+
 	internal static void SampleOceanLighting(float sunElevationDeg, out Color reflTint, out float reflIntensity, out Color foamColor)
 	{
 		reflTint = Color.white;
 		reflIntensity = 0.75f;
 		foamColor = Color.white;
+
 		int count = _bands.Length;
 		if (count == 0) return;
+
 		for (int i = 0; i < count; i++)
 		{
 			ref readonly SkyOceanLightingBand b = ref _bands[i];
@@ -106,6 +123,7 @@ internal static class NuclearOceanAssetLoader
 			return;
 		}
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static float SampleBowWaveMask(float u, float v) => SampleCpuMap(_bowWaveMask, _bowWaveMaskW, _bowWaveMaskH, u, v);
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -116,6 +134,7 @@ internal static class NuclearOceanAssetLoader
 	internal static float SampleTankerHm(float u, float v) => SampleCpuMap(_tankerHm, _tankerHmW, _tankerHmH, u, v);
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static float SampleSubHm(float u, float v) => SampleCpuMap(_subHm, _subHmW, _subHmH, u, v);
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float SampleCpuMap(float[] map, int w, int h, float u, float v)
 	{
@@ -132,6 +151,7 @@ internal static class NuclearOceanAssetLoader
 			+ map[r1 + x0] * (omx * ty)
 			+ map[r1 + x1] * (tx * ty);
 	}
+
 	private static void LoadCpuMapOnly(Assembly asm, string[] resourceNames, string suffix, int maxCpuMipDim, out float[] decoded, out int w, out int h)
 	{
 		decoded = null;
@@ -140,8 +160,10 @@ internal static class NuclearOceanAssetLoader
 			return;
 		DecodeCpuMip(raw, width, height, fmt, mipCount, maxCpuMipDim, out decoded, out w, out h);
 	}
+
 	private static Texture2D LoadTexture(Assembly asm, string[] resourceNames, string suffix, TextureWrapMode wrap, bool linear) =>
 		LoadTexture(asm, resourceNames, suffix, wrap, linear, decodeCpuMip: false, 64, out _, out _, out _);
+
 	private static Texture2D LoadTexture(
 		Assembly asm, string[] resourceNames, string suffix, TextureWrapMode wrap, bool linear,
 		bool decodeCpuMip, int maxCpuMipDim,
@@ -151,8 +173,10 @@ internal static class NuclearOceanAssetLoader
 		decodedW = decodedH = 0;
 		if (!TryReadSptx(asm, resourceNames, suffix, out int width, out int height, out TextureFormat fmt, out int mipCount, out byte[] raw))
 			return null;
+
 		if (decodeCpuMip)
 			DecodeCpuMip(raw, width, height, fmt, mipCount, maxCpuMipDim, out decodedCpuAlpha, out decodedW, out decodedH);
+
 		try
 		{
 			Texture2D tex = new Texture2D(width, height, fmt, mipCount > 1, linear)
@@ -174,16 +198,19 @@ internal static class NuclearOceanAssetLoader
 			return null;
 		}
 	}
+
 	private static bool TryReadSptx(Assembly asm, string[] resourceNames, string suffix,
 		out int width, out int height, out TextureFormat fmt, out int mipCount, out byte[] raw)
 	{
 		width = height = mipCount = 0;
 		fmt = TextureFormat.RGBA32;
 		raw = null;
+
 		string match = null;
 		for (int i = 0; i < resourceNames.Length; i++)
 			if (resourceNames[i].EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) { match = resourceNames[i]; break; }
 		if (match == null) return false;
+
 		try
 		{
 			using Stream stream = asm.GetManifestResourceStream(match);
@@ -192,6 +219,7 @@ internal static class NuclearOceanAssetLoader
 			byte[] magic = br.ReadBytes(4);
 			if (magic.Length < 4 || magic[0] != (byte)'S' || magic[1] != (byte)'P' || magic[2] != (byte)'T' || magic[3] != (byte)'X')
 				return false;
+
 			width = br.ReadInt32();
 			height = br.ReadInt32();
 			fmt = (TextureFormat)br.ReadInt32();
@@ -206,6 +234,7 @@ internal static class NuclearOceanAssetLoader
 			return false;
 		}
 	}
+
 	private static void DecodeCpuMip(byte[] raw, int width, int height, TextureFormat fmt, int mipCount, int maxCpuMipDim,
 		out float[] decoded, out int decodedW, out int decodedH)
 	{
@@ -248,13 +277,16 @@ internal static class NuclearOceanAssetLoader
 			decodedW = decodedH = dstSize;
 		}
 	}
+
 	private static float[] DecodeDxt5AlphaAndLum(byte[] raw, int startOffset, int width, int height)
 	{
 		int bxCount = width >> 2, byCount = height >> 2;
 		if (startOffset + bxCount * byCount * 16 > raw.Length) return null;
+
 		float[] result = new float[width * height];
 		Span<byte> aTable = stackalloc byte[8];
 		Span<float> lTable = stackalloc float[4];
+
 		for (int by = 0; by < byCount; by++)
 		{
 			for (int bx = 0; bx < bxCount; bx++)
@@ -281,8 +313,10 @@ internal static class NuclearOceanAssetLoader
 					aTable[6] = 0;
 					aTable[7] = 255;
 				}
+
 				ulong aBits = 0;
 				for (int k = 0; k < 6; k++) aBits |= (ulong)raw[off + 2 + k] << (8 * k);
+
 				ushort c0 = (ushort)(raw[off + 8] | (raw[off + 9] << 8));
 				ushort c1 = (ushort)(raw[off + 10] | (raw[off + 11] << 8));
 				float l0 = (((c0 >> 11) & 31) * 8.225f + ((c0 >> 5) & 63) * 4.047f + (c0 & 31) * 8.225f) * (1f / (3f * 255f));
@@ -292,6 +326,7 @@ internal static class NuclearOceanAssetLoader
 				lTable[2] = (2f * l0 + l1) * (1f / 3f);
 				lTable[3] = (l0 + 2f * l1) * (1f / 3f);
 				uint cBits = (uint)(raw[off + 12] | (raw[off + 13] << 8) | (raw[off + 14] << 16) | (raw[off + 15] << 24));
+
 				for (int py = 0; py < 4; py++)
 				{
 					int row = (by * 4 + py) * width;
@@ -307,6 +342,7 @@ internal static class NuclearOceanAssetLoader
 		}
 		return result;
 	}
+
 	private static void BuildHighResWakeTextures(float[] wbMap, int wbW, int wbH, float[] wfMap, int wfW, int wfH)
 	{
 		const int modSize = 512;
@@ -332,6 +368,7 @@ internal static class NuclearOceanAssetLoader
 					(byte)Mathf.Clamp(Mathf.RoundToInt(f * 255f), 0, 255));
 			}
 		}
+
 		WakeLacyModulator = new Texture2D(modSize, modSize, TextureFormat.RGBA32, mipChain: true, linear: false)
 		{
 			name = "SP_WakeLacyModulator",
@@ -343,6 +380,7 @@ internal static class NuclearOceanAssetLoader
 		WakeLacyModulator.SetPixels32(modPixels);
 		WakeLacyModulator.Apply(updateMipmaps: true, makeNoLongerReadable: true);
 		AllTextures.Add(WakeLacyModulator);
+
 		const int foamTileSize = 1024;
 		const float invTileSz = 1f / foamTileSize;
 		Color32[] foamTilePixels = new Color32[foamTileSize * foamTileSize];
@@ -360,6 +398,7 @@ internal static class NuclearOceanAssetLoader
 				foamTilePixels[y * foamTileSize + x] = new Color32(255, 255, 255, (byte)Mathf.Clamp(Mathf.RoundToInt(tileAlpha * 255f), 0, 255));
 			}
 		}
+
 		SeamlessWaterFoamTile = new Texture2D(foamTileSize, foamTileSize, TextureFormat.RGBA32, mipChain: true, linear: false)
 		{
 			name = "SP_SeamlessWaterFoamTile",
@@ -372,6 +411,7 @@ internal static class NuclearOceanAssetLoader
 		SeamlessWaterFoamTile.SetPixels32(foamTilePixels);
 		SeamlessWaterFoamTile.Apply(updateMipmaps: true, makeNoLongerReadable: true);
 		AllTextures.Add(SeamlessWaterFoamTile);
+
 		if (_hullwakeAlpha != null && _hullwakeW > 0 && _hullwakeH > 0)
 		{
 			const int hwSize = 64;
@@ -404,6 +444,7 @@ internal static class NuclearOceanAssetLoader
 			CetoHullwakeSmooth.Apply(updateMipmaps: true, makeNoLongerReadable: true);
 			AllTextures.Add(CetoHullwakeSmooth);
 		}
+
 		if (_propwashAlpha != null && _propwashW > 0 && _propwashH > 0)
 		{
 			const int pwSize = 64;
@@ -434,6 +475,7 @@ internal static class NuclearOceanAssetLoader
 			AllTextures.Add(CetoPropwashMask);
 		}
 	}
+
 	private static float SampleTileRepeat(float[] map, int w, int h, float u, float v)
 	{
 		if (map == null || w <= 0 || h <= 0) return 0.5f;
@@ -450,6 +492,7 @@ internal static class NuclearOceanAssetLoader
 			+ map[r1 + x0] * (omx * ty)
 			+ map[r1 + x1] * (tx * ty);
 	}
+
 	private static Texture2D CreateDeepOceanAlbedo()
 	{
 		const int size = 128;
@@ -461,6 +504,7 @@ internal static class NuclearOceanAssetLoader
 			anisoLevel = 4,
 			hideFlags = HideFlags.HideAndDontSave
 		};
+
 		Color32[] pixels = new Color32[size * size];
 		const float baseR = 0.004f, baseG = 0.07451f, baseB = 0.11765f;
 		const float twoPi = Mathf.PI * 2f;
@@ -481,32 +525,38 @@ internal static class NuclearOceanAssetLoader
 					255);
 			}
 		}
+
 		tex.SetPixels32(pixels);
 		tex.Apply(updateMipmaps: true, makeNoLongerReadable: true);
 		AllTextures.Add(tex);
 		return tex;
 	}
+
 	private static void LoadEnvironmentLighting(Assembly asm, string[] resourceNames)
 	{
 		string match = null;
 		for (int i = 0; i < resourceNames.Length; i++)
 			if (resourceNames[i].EndsWith("environment_water.ini", StringComparison.OrdinalIgnoreCase)) { match = resourceNames[i]; break; }
 		if (match == null) return;
+
 		try
 		{
 			using Stream stream = asm.GetManifestResourceStream(match);
 			if (stream == null) return;
 			using StreamReader sr = new StreamReader(stream, Encoding.UTF8);
+
 			var list = new List<SkyOceanLightingBand>(8);
 			SkyOceanLightingBand current = default;
 			bool inBand = false;
+
 			string line;
 			while ((line = sr.ReadLine()) != null)
 			{
 				string t = line.Trim();
-				int commentIdx = t.IndexOf("\u002F\u002F", StringComparison.Ordinal);
+				int commentIdx = t.IndexOf("//", StringComparison.Ordinal);
 				if (commentIdx >= 0) t = t.Substring(0, commentIdx).Trim();
 				if (t.Length == 0 || t[0] == '#') continue;
+
 				if (t[0] == '[' && t[t.Length - 1] == ']')
 				{
 					if (inBand) list.Add(current);
@@ -522,11 +572,13 @@ internal static class NuclearOceanAssetLoader
 					};
 					continue;
 				}
+
 				if (!inBand) continue;
 				int eq = t.IndexOf('=');
 				if (eq <= 0) continue;
 				string key = t.Substring(0, eq).Trim();
 				string val = t.Substring(eq + 1).Trim();
+
 				if (key.Equals("MinSunAngle", StringComparison.OrdinalIgnoreCase))
 					float.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out current.MinSunAngle);
 				else if (key.Equals("MaxSunAngle", StringComparison.OrdinalIgnoreCase))
@@ -538,6 +590,7 @@ internal static class NuclearOceanAssetLoader
 				else if (key.Equals("FoamColor", StringComparison.OrdinalIgnoreCase))
 					current.FoamColor = ParseColorRGBA255(val, Color.white);
 			}
+
 			if (inBand) list.Add(current);
 			list.Sort(static (a, b) => a.MinSunAngle.CompareTo(b.MinSunAngle));
 			_bands = list.ToArray();
@@ -547,6 +600,7 @@ internal static class NuclearOceanAssetLoader
 			NuclearOceanPlugin.Log?.LogError($"[NuclearOceanAssetLoader] Failed parsing environment_water.ini: {ex.Message}");
 		}
 	}
+
 	private static Color ParseColorRGBA255(string s, Color fallback)
 	{
 		string[] parts = s.Split(',');
@@ -558,6 +612,7 @@ internal static class NuclearOceanAssetLoader
 		if (parts.Length >= 4) float.TryParse(parts[3].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out a);
 		return new Color(r * (1f / 255f), g * (1f / 255f), b * (1f / 255f), a * (1f / 255f));
 	}
+
 	internal static void DisposeAll()
 	{
 		for (int i = 0; i < AllTextures.Count; i++)
@@ -567,6 +622,7 @@ internal static class NuclearOceanAssetLoader
 		}
 		AllTextures.Clear();
 		_bands = Array.Empty<SkyOceanLightingBand>();
+
 		WaterBubbles = WaterFoam = CetoHullwakeSmooth = CetoPropwashMask = null;
 		WakeLacyModulator = SeamlessWaterFoamTile = DeepOceanAlbedo = null;
 		HeliHover = BlastAlphaCeto = WaterCircleCeto = SplashCeto = SplashWipe = WipeAlphaCeto = null;

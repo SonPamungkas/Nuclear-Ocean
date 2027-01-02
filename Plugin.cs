@@ -5,15 +5,19 @@ using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+
 namespace NuclearOcean;
+
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public sealed class NuclearOceanPlugin : BaseUnityPlugin
 {
 	public const string PluginGuid = "neutral.nuclearocean";
 	public const string PluginName = "Nuclear Ocean";
-	public const string PluginVersion = "1.0.4";
+	public const string PluginVersion = "1.0.5";
+
 	internal static ManualLogSource Log { get; private set; }
 	internal static NuclearOceanPlugin Instance { get; private set; }
+
 	internal static ConfigEntry<bool> PhysicsEnabled;
 	internal static ConfigEntry<float> TiltFactor;
 	internal static ConfigEntry<float> PitchFactor;
@@ -23,6 +27,7 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 	internal static ConfigEntry<bool> ProtectWaveCapsizing;
 	internal static ConfigEntry<bool> TsunamiEnabled;
 	internal static ConfigEntry<bool> UnlimitedTsunamiDestructionPerFrame;
+
 	internal static ConfigEntry<bool> VisualEnabled;
 	internal static ConfigEntry<bool> ReservoirVisualEnabled;
 	internal static ConfigEntry<bool> SuppressVanillaOcean;
@@ -46,6 +51,7 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 	internal static ConfigEntry<int> ReflectionResolution;
 	internal static ConfigEntry<int> BlurIterations;
 	internal static ConfigEntry<float> ReflectionIntensity;
+	internal static ConfigEntry<float> LightStreakIntensity;
 	internal static ConfigEntry<float> ReflectionDistortion;
 	internal static ConfigEntry<float> PoolSceneryRadius;
 	internal static ConfigEntry<float> ClipPlaneOffset;
@@ -60,10 +66,12 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 	internal static ConfigEntry<float> ShoreHeightAlpha;
 	internal static ConfigEntry<float> ShoreNormalAlpha;
 	internal static ConfigEntry<float> ShoreEdgeFoamAlpha;
+
 	internal static ConfigEntry<bool> Enabled;
 	internal static ConfigEntry<bool> AutoSeaStateFromWeather;
 	internal static ConfigEntry<int> SeaState;
 	internal static ConfigEntry<bool> DebugLogging;
+
 	internal static bool IsEnabled => Enabled == null || Enabled.Value;
 	internal static bool IsPhysicsEnabled => IsEnabled && (PhysicsEnabled == null || PhysicsEnabled.Value);
 	internal static bool IsVisualEnabled => IsEnabled && (VisualEnabled == null || VisualEnabled.Value);
@@ -74,6 +82,7 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 	internal static int SeaStateValue => SeaState != null ? SeaState.Value : 4;
 	internal static int OceanDetailValue => OceanDetail != null ? OceanDetail.Value : 1;
 	internal static bool IsDebugLogging => DebugLogging != null && DebugLogging.Value;
+
 	internal static bool IsVisualWavesEnabled => IsVisualEnabled;
 	internal static float SpecularRoughnessValue => SpecularRoughness != null ? SpecularRoughness.Value : 0.2f;
 	internal static float SpecularIntensityValue => SpecularIntensity != null ? SpecularIntensity.Value : 0.1f;
@@ -83,6 +92,7 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 	internal static float FoamIntensityNorm => FoamIntensityValue * (1f / 2.25f);
 	internal static float FoamTex0ScaleValue => FoamTex0Scale != null ? FoamTex0Scale.Value : 4.0f;
 	internal static float FoamTex0ScrollSpeedValue => FoamTex0ScrollSpeed != null ? FoamTex0ScrollSpeed.Value : 0.01f;
+
 	internal static float ChoppynessValue => Choppyness != null ? Choppyness.Value : 1.0f;
 	internal static float FoamAmountValue => FoamAmount != null ? FoamAmount.Value : 6.0f;
 	internal static float FoamCoverageValue => FoamCoverage != null ? FoamCoverage.Value : 0.5f;
@@ -91,21 +101,25 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 	internal static float GridScaleValue => GridScale != null ? GridScale.Value : 0.1f;
 	internal static float WaveSmoothingValue => WaveSmoothing != null ? WaveSmoothing.Value : 1.0f;
 	internal static float FoamSmoothingValue => FoamSmoothing != null ? FoamSmoothing.Value : 2.0f;
+
 	internal static bool IsReflectionsEnabled => ReflectionsEnabled == null || ReflectionsEnabled.Value;
 	internal static int ReflectionResolutionValue => ReflectionResolution != null ? ReflectionResolution.Value : 2;
 	internal static int BlurIterationsValue => BlurIterations != null ? BlurIterations.Value : 0;
 	internal static float ReflectionIntensityValue => ReflectionIntensity != null ? ReflectionIntensity.Value : 0.25f;
+	internal static float LightStreakIntensityValue => LightStreakIntensity != null ? LightStreakIntensity.Value : 1f;
 	internal static float ReflectionDistortionValue => ReflectionDistortion != null ? ReflectionDistortion.Value : 0.0f;
 	internal static float ClipPlaneOffsetValue => ClipPlaneOffset != null ? ClipPlaneOffset.Value : 0.5f;
 	internal static float PoolSceneryRadiusM => PoolSceneryRadius != null ? PoolSceneryRadius.Value : 1000f;
 	internal static bool IsRenderTerrain => RenderTerrain == null || RenderTerrain.Value;
 	internal static bool IsRenderEffects => RenderEffects == null || RenderEffects.Value;
+
 	internal static float TiltFactorValue => TiltFactor != null ? TiltFactor.Value : 2.0f;
 	internal static float PitchFactorValue => PitchFactor != null ? PitchFactor.Value : 0.0f;
 	internal static float SubmergedDragValue => SubmergedDrag != null ? SubmergedDrag.Value : 25.0f;
 	internal static float AngularDampingMultValue => AngularDampingMultiplier != null ? AngularDampingMultiplier.Value : 2.0f;
 	internal static bool IsSeaStateSpeedPenalty => SeaStateSpeedPenalty == null || SeaStateSpeedPenalty.Value;
 	internal static bool IsProtectWaveCapsizing => ProtectWaveCapsizing == null || ProtectWaveCapsizing.Value;
+
 	internal static float OverlayFoamMaxAlphaValue => OverlayFoamMaxAlpha != null ? OverlayFoamMaxAlpha.Value : 2.0f;
 	internal static float SternFoamAlphaValue => SternFoamAlpha != null ? SternFoamAlpha.Value : 2.0f;
 	internal static float HullFoamAlphaValue => HullFoamAlpha != null ? HullFoamAlpha.Value : 2.0f;
@@ -116,14 +130,19 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 	internal static float ShoreHeightAlphaValue => ShoreHeightAlpha != null ? ShoreHeightAlpha.Value : 0.9f;
 	internal static float ShoreNormalAlphaValue => ShoreNormalAlpha != null ? ShoreNormalAlpha.Value : 0.8f;
 	internal static float ShoreEdgeFoamAlphaValue => ShoreEdgeFoamAlpha != null ? ShoreEdgeFoamAlpha.Value : 3.0f;
+
 	private Harmony _harmony;
+
 	private void Awake()
 	{
 		Instance = this;
 		Log = Logger;
+
 		BindConfiguration();
 		NuclearOceanAssetLoader.Initialize();
+		LightStreaks.Load();
 		SceneManager.sceneLoaded += (_, _) => DrawParticlesTwoSided();
+
 		_harmony = new Harmony(PluginGuid);
 		try
 		{
@@ -137,16 +156,20 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 			Log.LogError($"Failed to apply Harmony patches: {ex}");
 		}
 	}
+
 	private static void DrawParticlesTwoSided()
 	{
+		
 		foreach (Material mat in Resources.FindObjectsOfTypeAll<Material>())
 			if (mat.shader.name.Contains("Particles/") && mat.HasFloat("_Cull"))
 				mat.SetFloat("_Cull", 0f);
 	}
+
 	private void OnDestroy()
 	{
 		try { _harmony?.UnpatchSelf(); }
 		catch (Exception ex) { Log?.LogError($"Error unpatching Harmony: {ex}"); }
+
 		NuclearOceanRenderer.DestroyAll();
 		NuclearOceanAssetLoader.DisposeAll();
 		ShipHullState.ClearActiveRegistry();
@@ -154,11 +177,14 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 		WaveField.Reset();
 		Instance = null;
 	}
+
 	private ConfigEntry<T> BindRange<T>(string sec, string key, T def, T min, T max, string desc) where T : IComparable =>
 		Config.Bind(sec, key, def, new ConfigDescription(desc, new AcceptableValueRange<T>(min, max)));
+
 	private void BindConfiguration()
 	{
 		const string s1 = "1. Physics", s2 = "2. Visual", s3 = "3. Misc";
+
 		PhysicsEnabled = Config.Bind(s1, "PhysicsEnabled", true,
 			"Enable ocean buoyancy, wave-aware ship hydrodynamics, container drift, and tsunami physics/damage (disable for visual-only mode on Inland maps).");
 		TiltFactor = BindRange(s1, "TiltFactor", 2.0f, 0f, 7f,
@@ -177,6 +203,7 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 			"Enable water-nuclear tsunami soliton waves and coastal infrastructure/building destruction.");
 		UnlimitedTsunamiDestructionPerFrame = Config.Bind(s1, "UnlimitedTsunamiDestructionPerFrame", true,
 			"Remove the per-tick tsunami building destruction cap (5 units / 12 scenery per tick) so entire coastal cities collapse immediately.");
+
 		VisualEnabled = Config.Bind(s2, "VisualEnabled", true,
 			"Enable Nuclear Ocean visual surface, planar reflections, foam, ship wakes, and ship deformed wake (disable for physics-only mode).");
 		ReservoirVisualEnabled = Config.Bind(s2, "ReservoirVisualEnabled", true,
@@ -223,6 +250,8 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 			"PlanarReflection blurIterations (default = 4; 0 = sharp mirror).");
 		ReflectionIntensity = BindRange(s2, "ReflectionIntensity", 0.25f, 0f, 2f,
 			"PlanarReflection reflectionIntensity (default = 0.25).");
+		LightStreakIntensity = BindRange(s2, "LightStreakIntensity", 1f, 0f, 4f,
+			"Light on the water from every glare, as wide as the glare (default = 1; 0 disables).");
 		ReflectionDistortion = BindRange(s2, "ReflectionDistortion", 0.0f, 0f, 4f,
 			"PlanarReflection reflectionDistortion (default = 0.0; MAX = 4.0).");
 		ClipPlaneOffset = BindRange(s2, "ClipPlaneOffset", 0.5f, 0f, 0.5f,
@@ -251,6 +280,7 @@ public sealed class NuclearOceanPlugin : BaseUnityPlugin
 			"Coastal wave normal damping (default = 0.8).");
 		ShoreEdgeFoamAlpha = BindRange(s2, "ShoreEdgeFoamAlpha", 3.0f, 0f, 3f,
 			"Breaking shoreline & cliff contact foam alpha (default = 3.0).");
+
 		Enabled = Config.Bind(s3, "Enabled", true,
 			"Master toggle for Nuclear Ocean (both Physics and Visual).");
 		AutoSeaStateFromWeather = Config.Bind(s3, "AutoSeaStateFromWeather", false,

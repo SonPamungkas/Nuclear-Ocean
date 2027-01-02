@@ -1,9 +1,12 @@
 using UnityEngine;
+
 namespace NuclearOcean;
+
 internal static class ShipWaves
 {
 	private const float MaxRaise = 3.6f;
 	internal const float DefaultPeak = 1.10f;
+
 	internal static void ApplyHulls(
 		ShipHullState.ShipWaveStamp[] stamps, int stampCount,
 		float gx, float gz, float normalStrength, float roughRelax,
@@ -18,9 +21,13 @@ internal static class ShipWaves
 			float rx = gx - st.GlobalX, rz = gz - st.GlobalZ;
 			float dSq = rx * rx + rz * rz;
 			if (dSq > st.MaxRadiusSq) continue;
+
+			
 			float lz = rx * st.FwdX + rz * st.FwdZ;
 			float lx = rx * st.RightX + rz * st.RightZ;
 			float halfLen = st.HalfLength, beam = st.HalfBeam;
+
+			
 			if (st.BowCount > 1)
 			{
 				float bestBx = st.BowX0, bestDist = Mathf.Abs(lx - bestBx);
@@ -30,10 +37,13 @@ internal static class ShipWaves
 				lx -= bestBx;
 				beam = st.HalfBeam / (st.BowCount * 1.45f);
 			}
+
 			float absX = Mathf.Abs(lx), absZ = Mathf.Abs(lz);
 			float signX = lx >= 0f ? 1f : -1f;
 			float distFade = Mathf.Clamp01(1f - Mathf.Sqrt(dSq / st.MaxRadiusSq));
 			float hmRaise = 0f;
+
+			
 			float zNorm = Mathf.Clamp(lz / Mathf.Max(halfLen, 1f), -1f, 1f);
 			float localImm = zNorm >= 0f
 				? Mathf.Lerp(st.MidImmersion, st.BowImmersion, zNorm)
@@ -42,6 +52,8 @@ internal static class ShipWaves
 			float bowImm = Mathf.Clamp(st.BowImmersion, 0f, 1.55f);
 			float midImm = Mathf.Clamp01(st.MidImmersion);
 			float sternImm = Mathf.Clamp01(st.SternImmersion);
+
+			
 			if (localImm > 0.02f && absX < beam * 1.9f && lz > -halfLen * 1.45f && lz < halfLen * 1.35f)
 			{
 				bool bluff = beam >= 14f || beam / Mathf.Max(halfLen, 1f) >= 0.17f;
@@ -50,6 +62,7 @@ internal static class ShipWaves
 				float envX = Mathf.Clamp01(1f - absX / (beam * 1.45f));
 				float envZ = Mathf.Clamp01(1f - absZ / (halfLen * 1.15f));
 				float part = Mathf.Clamp01(Mathf.Max(texMask * 0.85f, envX * envX * envZ)) * localImm01;
+
 				float dyDamp = 1f - part * (0.38f + 0.20f * st.SpeedNorm) * (1f - 0.58f * roughRelax);
 				float chopDamp = 1f - part * 0.24f * (1f - 0.52f * roughRelax);
 				dx *= chopDamp;
@@ -57,6 +70,7 @@ internal static class ShipWaves
 				dy = st.MeanWaveY + (dy - st.MeanWaveY) * dyDamp;
 				slopeX *= dyDamp;
 				slopeZ *= dyDamp;
+
 				if (st.SpeedNorm > 0.06f && bowImm > 0.05f)
 				{
 					float hm = bluff ? NuclearOceanAssetLoader.SampleTankerHm(u, v)
@@ -69,9 +83,12 @@ internal static class ShipWaves
 					}
 				}
 			}
+
 			float h = 0f, dHx = 0f, dHz = 0f, hullFoam = 0f;
+
 			if (st.BowCrestAmp > 0.01f && lz < halfLen + beam * 0.45f && lz > -halfLen * 1.80f)
 			{
+				
 				float behindBow = halfLen - lz;
 				if (bowImm > 0.05f && behindBow > -beam * 0.22f && behindBow < beam * 0.95f && absX < beam * 1.15f)
 				{
@@ -87,6 +104,8 @@ internal static class ShipWaves
 						dHz += amp * (2f * bz / wz) * mound;
 					}
 				}
+
+				
 				if (localImm > 0.05f && lz < halfLen && lz > -halfLen * 1.75f && absX < beam * 2.4f)
 				{
 					float fwdT = Mathf.Clamp01((halfLen - lz) / Mathf.Max(halfLen * 0.45f, 8f));
@@ -103,8 +122,10 @@ internal static class ShipWaves
 					}
 				}
 			}
+
 			if (st.TroughDepth > 0.01f && lz > -halfLen * 1.65f && lz < halfLen * 0.70f)
 			{
+				
 				if (midImm > 0.05f)
 				{
 					float w = Mathf.Max(beam * 0.75f, 5.5f);
@@ -118,6 +139,8 @@ internal static class ShipWaves
 						dHx += amp * e * (2f * fx / w) * signX;
 					}
 				}
+
+				
 				if (sternImm > 0.05f && lz < -halfLen * 0.75f && absX < beam * 1.35f)
 				{
 					float sx = absX / Mathf.Max(beam * 0.75f, 3.5f);
@@ -126,6 +149,8 @@ internal static class ShipWaves
 					if (arg < 4f) h -= st.TroughDepth * 0.70f * sternImm * Mathf.Exp(-arg) * distFade;
 				}
 			}
+
+			
 			if (localImm > 0.08f && lz > -halfLen * 1.05f && lz < halfLen * 1.05f && absX < beam * 3.6f)
 			{
 				float bandW = Mathf.Max(beam * 0.65f, 4.5f);
@@ -135,6 +160,7 @@ internal static class ShipWaves
 					float zq = absZ / (halfLen * 1.05f);
 					zq *= zq;
 					float sideEnv = Mathf.Exp(-u * u * 1.15f) * Mathf.Clamp01(1f - zq * zq) * localImm01 * distFade;
+
 					float rough = Mathf.Clamp01((seaState - 1.5f) / 5.0f);
 					if (rough > 0.02f)
 					{
@@ -155,6 +181,7 @@ internal static class ShipWaves
 							slopeZ *= keep;
 						}
 					}
+
 					float sideDownVel = -st.HeaveVel - st.HullRollRate * lx;
 					if (Mathf.Abs(sideDownVel) > 0.25f)
 					{
@@ -165,6 +192,8 @@ internal static class ShipWaves
 					}
 				}
 			}
+
+			
 			if (st.BowPlungeAmp > 0.01f && bowImm > 0.10f)
 			{
 				float bDz = lz - halfLen * 0.82f;
@@ -186,6 +215,7 @@ internal static class ShipWaves
 					}
 				}
 			}
+
 			float snow = st.SpeedNorm * 1.35f;
 			if (h != 0f || dHx != 0f || dHz != 0f)
 			{
@@ -202,6 +232,7 @@ internal static class ShipWaves
 				Raise(hmRaise, st.BowCrestAmp * 1.18f, Mathf.Clamp01(snow), ref raise, ref peak, ref snowGain);
 		}
 	}
+
 	internal static void ApplyKelvinTracks(
 		float gx, float gz, float simTime, float normalStrength,
 		ref float dy, ref float slopeX, ref float slopeZ,
@@ -213,6 +244,7 @@ internal static class ShipWaves
 		{
 			ref ShipHullState.VisibleWakeTrack tr = ref tracks[t];
 			if (tr.Count < 2 || gx < tr.MinGX || gx > tr.MaxGX || gz < tr.MinGZ || gz > tr.MaxGZ) continue;
+
 			ShipHullState.TrackPoint[] pts = tr.Points;
 			int last = tr.Count - 1, seg = -1;
 			float bestSq = float.MaxValue, segT = 0f, perpX = 0f, perpZ = 0f;
@@ -240,29 +272,37 @@ internal static class ShipWaves
 				az = bz;
 			}
 			if (seg < 0) continue;
+
+			
 			if (seg == 0 && segT <= 0.0001f
 				&& perpX * (pts[0].GlobalX - pts[1].GlobalX) + perpZ * (pts[0].GlobalZ - pts[1].GlobalZ) > 0.5f) continue;
 			if (seg == last - 1 && segT >= 0.999f) continue;
+
 			ref ShipHullState.TrackPoint a = ref pts[seg];
 			ref ShipHullState.TrackPoint b = ref pts[seg + 1];
 			float age = simTime - (a.Time + (b.Time - a.Time) * segT);
 			if (age < 0f || age >= tr.Duration) continue;
 			float bowAmp = a.BowAmp + (b.BowAmp - a.BowAmp) * segT;
 			if (bowAmp <= 0.01f) continue;
+
 			float armOffset = (a.SpreadSpeed + (b.SpreadSpeed - a.SpreadSpeed) * segT) * age;
 			float armWidth = Mathf.Clamp(tr.HalfBeam * 0.34f + age * 0.62f, 3.0f, 18f);
 			float perp = Mathf.Sqrt(bestSq);
 			float u = (perp - armOffset) / armWidth;
 			if (u < -2.4f || u > 3.2f) continue;
+
 			float speedNorm = a.SpeedNorm + (b.SpeedNorm - a.SpeedNorm) * segT;
 			float fade = Mathf.Clamp01(age / 0.25f);
 			fade = fade * fade * (3f - 2f * fade) * Mathf.Pow(1f - age / tr.Duration, 1.25f);
 			float amp = bowAmp * fade;
+
+			
 			float uTrough = u - 1.35f, uOuter = u - 2.40f;
 			float crest = Mathf.Exp(-u * u * 1.15f);
 			float trough = -0.38f * Mathf.Exp(-uTrough * uTrough * 1.30f) * speedNorm;
 			float outer = 0.24f * Mathf.Exp(-uOuter * uOuter * 1.40f) * speedNorm;
 			dy += Mathf.Clamp(amp * (crest + trough + outer), -1.8f, 2.8f);
+
 			if (perp > 0.25f)
 			{
 				float dHdU = amp * (-2.30f * u * crest - 2.60f * uTrough * trough - 2.80f * uOuter * outer) / armWidth;
@@ -270,10 +310,12 @@ internal static class ShipWaves
 				slopeX += slope * perpX;
 				slopeZ += slope * perpZ;
 			}
+
 			float crestRaise = amp * crest;
 			if (crestRaise > 0.04f) Raise(crestRaise, bowAmp * 1.15f, speedNorm * fade, ref raise, ref peak, ref snowGain);
 		}
 	}
+
 	private static void Raise(float amount, float crestPeak, float gain, ref float raise, ref float peak, ref float snowGain)
 	{
 		raise = Mathf.Min(raise + amount, MaxRaise);

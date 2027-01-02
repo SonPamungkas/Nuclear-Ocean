@@ -1,7 +1,9 @@
 using System;
 using System.Runtime.CompilerServices;
 using UnityEngine;
+
 namespace NuclearOcean;
+
 internal static class ShallowDepthField
 {
 	private const int GridSize = 96;
@@ -11,6 +13,7 @@ internal static class ShallowDepthField
 	private const float MaxProbeDepthMeters = 45.0f;
 	private const float ContactFoamDepthMeters = 2.20f;
 	private const int TimeSliceRowsPerStep = 24;
+
 	private static float[] _depthMeters, _dryLandMask, _edgeFoam, _shoreDirX, _shoreDirZ;
 	private static float _cellMeters = DefaultHalfSpanMeters * 2f / (GridSize - 1);
 	private static float _invCellMeters = (GridSize - 1) / (DefaultHalfSpanMeters * 2f);
@@ -19,38 +22,46 @@ internal static class ShallowDepthField
 	private static float _fadeEndMeters = DefaultHalfSpanMeters * 0.98f;
 	private static float _originGX, _originGZ, _centerGX, _centerGZ;
 	private static bool _valid, _hasSeabed;
+
 	private static float[] _workDepth, _workDryLand, _prevDryLand, _smoothDepth;
 	private static float[] _workEdgeFoam, _workEdgeTmp, _workDirX, _workDirZ, _prevDepth;
 	private static float _prevCellMeters, _prevOriginGX, _prevOriginGZ;
 	private static bool _hasPrev;
+
 	private static bool _sliceInProgress;
 	private static int _sliceNextRow, _sliceSeabedCount;
 	private static float _sliceCellMeters, _sliceHalfSpanMeters, _sliceOriginGX, _sliceOriginGZ, _sliceSeaY;
 	private static Vector3 _sliceDatumOrigin;
 	private static float _nextRebuildTime, _forceRefreshAtTime;
+
 	internal static void Reset()
 	{
 		_valid = _hasSeabed = _hasPrev = _sliceInProgress = false;
 		_nextRebuildTime = _forceRefreshAtTime = 0f;
 	}
+
 	internal static void NotifyMapLoaded()
 	{
 		Reset();
 		_forceRefreshAtTime = Time.time + 1.5f;
 	}
+
 	internal static void EnsureSynced(Vector3 camPos, Vector3 datumOrigin, float seaY, float targetRadiusMeters)
 	{
 		float targetHalfSpan = Mathf.Clamp(targetRadiusMeters, 600f, 15000f);
 		if (camPos.y - seaY > targetHalfSpan + 4500f) return;
+
 		if (_sliceInProgress)
 		{
 			StepTimeSlicedBuild();
 			return;
 		}
+
 		float now = Time.time;
 		float camGX = camPos.x - datumOrigin.x, camGZ = camPos.z - datumOrigin.z;
 		bool forceRefresh = _forceRefreshAtTime > 0f && now >= _forceRefreshAtTime;
 		bool rangeChanged = _valid && Mathf.Abs(targetHalfSpan - _halfSpanMeters) > Mathf.Max(_halfSpanMeters * 0.10f, 80f);
+
 		if (!_valid)
 		{
 			if (forceRefresh) _forceRefreshAtTime = 0f;
@@ -58,6 +69,7 @@ internal static class ShallowDepthField
 			RebuildOrScroll(camGX, camGZ, datumOrigin, seaY, targetHalfSpan, allowScroll: false, timeSlice: false);
 			return;
 		}
+
 		if (forceRefresh || rangeChanged)
 		{
 			if (forceRefresh) _forceRefreshAtTime = 0f;
@@ -65,6 +77,7 @@ internal static class ShallowDepthField
 			RebuildOrScroll(camGX, camGZ, datumOrigin, seaY, targetHalfSpan, allowScroll: false, timeSlice: true);
 			return;
 		}
+
 		if (now < _nextRebuildTime) return;
 		float moveThresh = _cellMeters * 10f;
 		float dgx = camGX - _centerGX, dgz = camGZ - _centerGZ;
@@ -74,6 +87,7 @@ internal static class ShallowDepthField
 			RebuildOrScroll(camGX, camGZ, datumOrigin, seaY, targetHalfSpan, allowScroll: true, timeSlice: true);
 		}
 	}
+
 	private static void EnsureBuffers()
 	{
 		const int total = GridSize * GridSize;
@@ -94,6 +108,7 @@ internal static class ShallowDepthField
 		_prevDepth = new float[total];
 		_hasPrev = false;
 	}
+
 	private static void RebuildOrScroll(float camGX, float camGZ, Vector3 datumOrigin, float seaY, float targetHalfSpan, bool allowScroll, bool timeSlice)
 	{
 		EnsureBuffers();
@@ -101,6 +116,7 @@ internal static class ShallowDepthField
 		float invCell = 1f / cellM;
 		float newOriginGX = Mathf.Floor((camGX - targetHalfSpan) * invCell) * cellM;
 		float newOriginGZ = Mathf.Floor((camGZ - targetHalfSpan) * invCell) * cellM;
+
 		if (allowScroll && _hasPrev && Mathf.Abs(cellM - _prevCellMeters) < 0.05f)
 		{
 			int shiftX = Mathf.RoundToInt((newOriginGX - _prevOriginGX) * invCell);
@@ -112,6 +128,7 @@ internal static class ShallowDepthField
 				return;
 			}
 		}
+
 		_sliceCellMeters = cellM;
 		_sliceHalfSpanMeters = targetHalfSpan;
 		_sliceOriginGX = newOriginGX;
@@ -121,9 +138,11 @@ internal static class ShallowDepthField
 		_sliceNextRow = 0;
 		_sliceSeabedCount = 0;
 		_sliceInProgress = true;
+
 		if (!timeSlice) { while (_sliceInProgress) StepTimeSlicedBuild(); }
 		else StepTimeSlicedBuild();
 	}
+
 	private static void ScrollAndProbeExposed(float newOriginGX, float newOriginGZ, int shiftX, int shiftZ, Vector3 datumOrigin, float seaY, float cellM, float halfSpanM)
 	{
 		const int n = GridSize, tileStep = 4;
@@ -135,6 +154,7 @@ internal static class ShallowDepthField
 		Vector3 checkHalf = new Vector3(tileHalfSpan, (RayTopOffset + MaxProbeDepthMeters) * 0.5f, tileHalfSpan);
 		int mask = PhysicsLayers.StaticsMask;
 		int seabedCount = 0;
+
 		for (int tz = 0; tz < n; tz += tileStep)
 		{
 			int tzEnd = Mathf.Min(tz + tileStep, n);
@@ -156,9 +176,11 @@ internal static class ShallowDepthField
 					}
 					continue;
 				}
+
 				float tcx = newOriginGX + tx * cellM + tileCenterOffset + datumOrigin.x;
 				float tcz = newOriginGZ + tz * cellM + tileCenterOffset + datumOrigin.z;
 				bool hasHit = Physics.CheckBox(new Vector3(tcx, checkCenterY, tcz), checkHalf, Quaternion.identity, mask, QueryTriggerInteraction.Ignore);
+
 				for (int iz = tz; iz < tzEnd; iz++)
 				{
 					int dstRow = iz * n, srcZ = iz + shiftZ;
@@ -174,12 +196,14 @@ internal static class ShallowDepthField
 							if (d < MaxProbeDepthMeters) seabedCount++;
 							continue;
 						}
+
 						if (!hasHit)
 						{
 							_workDepth[dstRow + ix] = MaxProbeDepthMeters;
 							_workDryLand[dstRow + ix] = 0f;
 							continue;
 						}
+
 						float wx = newOriginGX + ix * cellM + datumOrigin.x;
 						if (Physics.Raycast(new Vector3(wx, rayY, wz), Vector3.down, out RaycastHit hit, rayDist, mask, QueryTriggerInteraction.Ignore))
 						{
@@ -197,14 +221,17 @@ internal static class ShallowDepthField
 				}
 			}
 		}
+
 		Publish(newOriginGX, newOriginGZ, cellM, halfSpanM, seabedCount);
 	}
+
 	private static void StepTimeSlicedBuild()
 	{
 		const int n = GridSize, tileStep = 4;
 		const float rayDist = RayTopOffset + MaxProbeDepthMeters;
 		int rowStart = _sliceNextRow;
 		int rowEnd = Mathf.Min(rowStart + TimeSliceRowsPerStep, n);
+
 		float cellM = _sliceCellMeters;
 		float tileHalfSpan = tileStep * cellM * 0.5f + 4f;
 		float tileCenterOffset = (tileStep - 1) * cellM * 0.5f;
@@ -214,6 +241,7 @@ internal static class ShallowDepthField
 		float checkCenterY = seaY + (RayTopOffset - MaxProbeDepthMeters) * 0.5f;
 		Vector3 checkHalf = new Vector3(tileHalfSpan, (RayTopOffset + MaxProbeDepthMeters) * 0.5f, tileHalfSpan);
 		int mask = PhysicsLayers.StaticsMask;
+
 		for (int tz = rowStart; tz < rowEnd; tz += tileStep)
 		{
 			int tzEnd = Mathf.Min(tz + tileStep, rowEnd);
@@ -222,6 +250,7 @@ internal static class ShallowDepthField
 			{
 				int txEnd = Mathf.Min(tx + tileStep, n);
 				float tcx = _sliceOriginGX + tx * cellM + tileCenterOffset + datumOrigin.x;
+
 				if (!Physics.CheckBox(new Vector3(tcx, checkCenterY, tcz), checkHalf, Quaternion.identity, mask, QueryTriggerInteraction.Ignore))
 				{
 					for (int iz = tz; iz < tzEnd; iz++)
@@ -235,6 +264,7 @@ internal static class ShallowDepthField
 					}
 					continue;
 				}
+
 				for (int iz = tz; iz < tzEnd; iz++)
 				{
 					float wz = _sliceOriginGZ + iz * cellM + datumOrigin.z;
@@ -258,6 +288,7 @@ internal static class ShallowDepthField
 				}
 			}
 		}
+
 		_sliceNextRow = rowEnd;
 		if (_sliceNextRow >= n)
 		{
@@ -265,6 +296,7 @@ internal static class ShallowDepthField
 			Publish(_sliceOriginGX, _sliceOriginGZ, cellM, _sliceHalfSpanMeters, _sliceSeabedCount);
 		}
 	}
+
 	private static void Smooth3x3(float[] src, float[] dst)
 	{
 		for (int y = 0; y < GridSize; y++)
@@ -283,6 +315,7 @@ internal static class ShallowDepthField
 			}
 		}
 	}
+
 	private static void Publish(float newOriginGX, float newOriginGZ, float cellM, float halfSpanM, int seabedCount)
 	{
 		const int total = GridSize * GridSize;
@@ -292,6 +325,7 @@ internal static class ShallowDepthField
 		_prevOriginGZ = newOriginGZ;
 		_prevCellMeters = cellM;
 		_hasPrev = true;
+
 		for (int i = 0; i < total; i++)
 		{
 			float rawD = _workDepth[i];
@@ -305,8 +339,10 @@ internal static class ShallowDepthField
 			float v = _workEdgeFoam[i] * 1.45f;
 			_workEdgeFoam[i] = v > 1f ? 1f : v;
 		}
+
 		Smooth3x3(_workDepth, _smoothDepth);
 		Smooth3x3(_smoothDepth, _workDepth);
+
 		float inv2Cell = 0.5f / Mathf.Max(cellM, 1e-3f);
 		for (int y = 0; y < GridSize; y++)
 		{
@@ -322,6 +358,7 @@ internal static class ShallowDepthField
 				float len = Mathf.Sqrt(gx * gx + gz * gz);
 				if (len > 1e-4f) { _workDirX[r1 + x] = -gx / len; _workDirZ[r1 + x] = -gz / len; }
 				else { _workDirX[r1 + x] = 0f; _workDirZ[r1 + x] = 0f; }
+
 				int idx = r1 + x;
 				if (_prevDryLand[idx] < 0.5f)
 				{
@@ -335,11 +372,13 @@ internal static class ShallowDepthField
 				_workDryLand[idx] = hasOpenNeighbor ? 0f : 1f;
 			}
 		}
+
 		(_depthMeters, _workDepth) = (_workDepth, _depthMeters);
 		(_dryLandMask, _workDryLand) = (_workDryLand, _dryLandMask);
 		(_edgeFoam, _workEdgeFoam) = (_workEdgeFoam, _edgeFoam);
 		(_shoreDirX, _workDirX) = (_workDirX, _shoreDirX);
 		(_shoreDirZ, _workDirZ) = (_workDirZ, _shoreDirZ);
+
 		_cellMeters = cellM;
 		_invCellMeters = 1f / cellM;
 		_halfSpanMeters = halfSpanM;
@@ -352,6 +391,7 @@ internal static class ShallowDepthField
 		_hasSeabed = seabedCount > 0;
 		_valid = true;
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void SampleGrid(float gx, float gz, out float d, out float dryLand, out float edgeFoam, out float dirX, out float dirZ)
 	{
@@ -361,6 +401,7 @@ internal static class ShallowDepthField
 			dryLand = edgeFoam = dirX = dirZ = 0f;
 			return;
 		}
+
 		float rdx = gx - _centerGX, rdz = gz - _centerGZ;
 		float radSq = rdx * rdx + rdz * rdz;
 		float fadeEnd = _fadeEndMeters;
@@ -370,17 +411,20 @@ internal static class ShallowDepthField
 			dryLand = edgeFoam = dirX = dirZ = 0f;
 			return;
 		}
+
 		float fx = (gx - _originGX) * _invCellMeters;
 		float fz = (gz - _originGZ) * _invCellMeters;
 		const float maxIdx = GridSize - 1.0001f;
 		if (fx < 0f) fx = 0f; else if (fx > maxIdx) fx = maxIdx;
 		if (fz < 0f) fz = 0f; else if (fz > maxIdx) fz = maxIdx;
+
 		int x0 = (int)fx, z0 = (int)fz;
 		int x1 = x0 + 1 < GridSize ? x0 + 1 : x0;
 		int z1 = z0 + 1 < GridSize ? z0 + 1 : z0;
 		float tx = fx - x0, tz = fz - z0;
 		float omx = 1f - tx, omz = 1f - tz;
 		float w00 = omx * omz, w10 = tx * omz, w01 = omx * tz, w11 = tx * tz;
+
 		int r0 = z0 * GridSize, r1 = z1 * GridSize;
 		int p00 = r0 + x0, p10 = r0 + x1, p01 = r1 + x0, p11 = r1 + x1;
 		float[] dArr = _depthMeters, dryArr = _dryLandMask, fArr = _edgeFoam, dxArr = _shoreDirX, dzArr = _shoreDirZ;
@@ -389,6 +433,7 @@ internal static class ShallowDepthField
 		edgeFoam = fArr[p00] * w00 + fArr[p10] * w10 + fArr[p01] * w01 + fArr[p11] * w11;
 		dirX = dxArr[p00] * w00 + dxArr[p10] * w10 + dxArr[p01] * w01 + dxArr[p11] * w11;
 		dirZ = dzArr[p00] * w00 + dzArr[p10] * w10 + dzArr[p01] * w01 + dzArr[p11] * w11;
+
 		float coreRad = _coreRadiusMeters;
 		if (radSq > coreRad * coreRad)
 		{
@@ -402,15 +447,18 @@ internal static class ShallowDepthField
 			dirZ *= omFade;
 		}
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static float SampleDepthMeters(float gx, float gz)
 	{
 		SampleGrid(gx, gz, out float d, out _, out _, out _, out _);
 		return d;
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static void SampleShallow(float gx, float gz, out float waveScale, out float opacity, out float contactFoam) =>
 		SampleShallow(gx, gz, out waveScale, out opacity, out contactFoam, out _, out _, out _);
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static void SampleShallow(
 		float gx, float gz,
@@ -424,6 +472,7 @@ internal static class ShallowDepthField
 			contactFoam = 0f;
 			return;
 		}
+
 		if (depthM <= 30f)
 		{
 			waveScale = 0.20f + 0.02f * depthM;
@@ -437,6 +486,7 @@ internal static class ShallowDepthField
 		{
 			waveScale = 1f;
 		}
+
 		if (dryLand > 0.001f)
 		{
 			float currentSS = WaveField.CurrentSeaState > 0.01f ? WaveField.CurrentSeaState : 0.01f;
@@ -445,6 +495,7 @@ internal static class ShallowDepthField
 			if (interiorScale > ss2Cap) interiorScale = ss2Cap;
 			waveScale += (interiorScale - waveScale) * Mathf.Clamp01(dryLand);
 		}
+
 		opacity = depthM >= 1f ? 1f : 0.50f + 0.50f * depthM;
 		contactFoam = edgeFoam * 0.92f * (1f - Mathf.Clamp01((dryLand - 0.5f) * 2f));
 	}

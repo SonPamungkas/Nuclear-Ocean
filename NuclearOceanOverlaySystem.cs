@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+
 namespace NuclearOcean;
+
+
 internal static class NuclearOceanOverlaySystem
 {
 	private const float RingGrowthExponent = 0.4f;
@@ -10,39 +13,47 @@ internal static class NuclearOceanOverlaySystem
 	private const float DownwashDuration = 5.5f;
 	private const float Pi = 3.14159265f;
 	private const float LethalInundationM = 2.0f;
+
 	internal const int MaxExplosions = 32;
 	private const int MaxDownwash = 64;
 	private const int MaxSplashes = 48;
+
 	internal struct ExplosionRing
 	{
 		public bool Active, IsDirectional, IsTsunami;
 		public float GlobalX, GlobalZ, SpawnTime, Duration, MaxRadius, PeakHeight, PeakFoam, DirX, DirZ, WaveSpeed, PhaseK;
 		public float CurRadius, CurHeight, CurFoam, NormAge, InnerSq, OuterSq; 
 	}
+
 	internal struct DownwashStamp
 	{
 		public bool Active, IsSupersonic;
 		public int SourceId;
 		public float GlobalX, GlobalZ, Radius, Strength, LastSeenTime;
 	}
+
 	internal struct SplashRing
 	{
 		public bool Active;
 		public float GlobalX, GlobalZ, SpawnTime, Duration, MaxRadius, PeakHeight, PeakFoam;
 		public float CurRadius, CurHeight, CurFoam, NormAge; 
 	}
+
 	private static readonly ExplosionRing[] Explosions = new ExplosionRing[MaxExplosions];
 	private static readonly DownwashStamp[] Downwashes = new DownwashStamp[MaxDownwash];
 	private static readonly SplashRing[] Splashes = new SplashRing[MaxSplashes];
 	private static readonly List<Unit> TsunamiUnits = new List<Unit>(128);
 	private static readonly Collider[] TsunamiColliders = new Collider[256];
+
 	private static int _explosionCursor, _splashCursor, _tsunamiScanPhase;
 	private static float _simTime, _nextTsunamiDamageTime;
+
 	internal static int ActiveExplosionCount { get; private set; }
 	internal static int ActiveDownwashCount { get; private set; }
 	internal static int ActiveSplashCount { get; private set; }
 	internal static float MaxActiveWaveHeight { get; private set; }
 	internal static bool HasActiveWaves { get; private set; }
+
 	internal static void Clear()
 	{
 		Array.Clear(Explosions, 0, MaxExplosions);
@@ -53,9 +64,11 @@ internal static class NuclearOceanOverlaySystem
 		_explosionCursor = _splashCursor = 0;
 		MaxActiveWaveHeight = _simTime = _nextTsunamiDamageTime = 0f;
 	}
+
 	internal static void Update(float simTime)
 	{
 		_simTime = simTime;
+
 		int explosions = 0, downwashes = 0, splashes = 0;
 		float maxHeight = 0f;
 		for (int i = 0; i < MaxExplosions; i++)
@@ -93,6 +106,7 @@ internal static class NuclearOceanOverlaySystem
 			maxHeight = Mathf.Max(maxHeight, r.CurHeight);
 			explosions++;
 		}
+
 		for (int i = 0; i < MaxDownwash; i++)
 		{
 			ref DownwashStamp dw = ref Downwashes[i];
@@ -100,6 +114,7 @@ internal static class NuclearOceanOverlaySystem
 			if (simTime - dw.LastSeenTime > DownwashDuration) dw.Active = false;
 			else downwashes++;
 		}
+
 		for (int i = 0; i < MaxSplashes; i++)
 		{
 			ref SplashRing s = ref Splashes[i];
@@ -117,17 +132,20 @@ internal static class NuclearOceanOverlaySystem
 			s.CurFoam = s.PeakFoam * Mathf.Pow(1f - norm, 1.1f);
 			splashes++;
 		}
+
 		ActiveExplosionCount = explosions;
 		ActiveDownwashCount = downwashes;
 		ActiveSplashCount = splashes;
 		MaxActiveWaveHeight = maxHeight;
 		HasActiveWaves = explosions + downwashes + splashes > 0;
+
 		if (maxHeight >= 3.0f && simTime >= _nextTsunamiDamageTime)
 		{
 			_nextTsunamiDamageTime = simTime + 0.25f;
 			if (NuclearOceanPlugin.IsTsunamiEnabled) StepTsunamiDamage();
 		}
 	}
+
 	internal static bool TryGetTsunami(int index, out float globalX, out float globalZ, out float radius, out float height, out float speed, out float lead)
 	{
 		ref ExplosionRing r = ref Explosions[index];
@@ -139,13 +157,16 @@ internal static class NuclearOceanOverlaySystem
 		height = r.CurHeight;
 		return r.Active && r.IsTsunami;
 	}
+
 	private static bool IsProtected(Unit unit) =>
 		unit is Ship || unit is Missile || unit is Observer || (unit is Building && IsExplosiveBuilding(unit));
+
 	private static bool IsExplosiveBuilding(Unit unit) =>
 		unit.GetComponentInChildren<FuelTank>(true) != null
 		|| unit.GetComponentInChildren<Refueler>(true) != null
 		|| unit.GetComponentInChildren<WarheadStorage>(true) != null
 		|| unit.GetComponentInChildren<Rearmer>(true) != null;
+
 	private static float TsunamiHeightAt(in ExplosionRing r, Vector3 pos, Vector3 datum)
 	{
 		float dx = pos.x - datum.x - r.GlobalX, dz = pos.z - datum.z - r.GlobalZ;
@@ -155,6 +176,7 @@ internal static class NuclearOceanOverlaySystem
 		if (phase < -Pi || phase > Pi) return 0f;
 		return (1.0f / (phase * phase + 1.0f) - 0.10f) * (0.5f + 0.5f * Mathf.Cos(phase)) * r.CurHeight;
 	}
+
 	private static void StepTsunamiDamage()
 	{
 		bool unlimited = NuclearOceanPlugin.IsUnlimitedTsunamiDestruction;
@@ -162,6 +184,7 @@ internal static class NuclearOceanOverlaySystem
 		float seaY = Datum.LocalSeaY;
 		Vector3 datum = Datum.originPosition;
 		float phaseAngle = (_tsunamiScanPhase++ & 3) * (2f * Pi / 48f);
+
 		for (int i = 0; i < MaxExplosions; i++)
 		{
 			ref ExplosionRing r = ref Explosions[i];
@@ -170,6 +193,7 @@ internal static class NuclearOceanOverlaySystem
 			if (sceneryLeft > 0 && r.CurRadius > 20f) FloodScenery(in r, seaY, datum, phaseAngle, ref sceneryLeft);
 		}
 	}
+
 	private static void FloodUnits(in ExplosionRing r, float seaY, Vector3 datum, ref int left)
 	{
 		TsunamiUnits.Clear();
@@ -179,11 +203,13 @@ internal static class NuclearOceanOverlaySystem
 			Unit unit = TsunamiUnits[i];
 			if (unit == null || unit.disabled || !unit.IsServer) continue;
 			if (unit.definition == null || unit.definition.IgnoreSubmergeDamage) continue;
+
 			Vector3 pos = unit.transform.position;
 			float waveH = TsunamiHeightAt(in r, pos, datum);
 			if (waveH <= 0.5f) continue;
 			float killDepth = Mathf.Min(Mathf.Max(unit.definition.height, 0.75f), LethalInundationM);
 			if (seaY + waveH - pos.y < killDepth || IsProtected(unit)) continue;
+
 			try
 			{
 				if (unit is Building || unit is GroundVehicle || unit is Aircraft || unit is Container) unit.ReportKilled(KillCause.Flood);
@@ -194,6 +220,7 @@ internal static class NuclearOceanOverlaySystem
 		}
 		TsunamiUnits.Clear();
 	}
+
 	private static void FloodScenery(in ExplosionRing r, float seaY, Vector3 datum, float angleOffset, ref int left)
 	{
 		const int probes = 12;
@@ -211,15 +238,19 @@ internal static class NuclearOceanOverlaySystem
 				Collider col = TsunamiColliders[c];
 				TsunamiColliders[c] = null;
 				if (col == null) continue;
+
 				Bounds bounds = col.bounds;
 				float waveH = TsunamiHeightAt(in r, bounds.center, datum);
 				if (waveH <= 1.0f) continue;
 				float depth = seaY + waveH - bounds.min.y;
 				if (depth < 0.5f) continue;
+
 				IDamageable damageable = col.gameObject.GetComponent<IDamageable>();
 				if (damageable == null) continue;
 				Unit unit = damageable.GetUnit();
 				if (unit != null && (unit.disabled || !unit.IsServer || IsProtected(unit))) continue;
+
+				
 				float norm = depth / LethalInundationM;
 				try
 				{
@@ -230,19 +261,24 @@ internal static class NuclearOceanOverlaySystem
 			}
 		}
 	}
+
 	internal static void SpawnExplosion(Vector3 localPos, float yieldVal, bool isNuclear, Vector3 directionalNormal = default)
 	{
 		bool allowTsunami = NuclearOceanPlugin.IsTsunamiEnabled;
 		bool allowRing = NuclearOceanPlugin.IsVisualEnabled && NuclearOceanPlugin.IsShockwaveWaterRingEnabled;
 		if (!allowTsunami && !allowRing) return;
+
 		float power = isNuclear ? Mathf.Clamp(yieldVal * 1000f, 100f, 500000f) : Mathf.Max(yieldVal, 1f);
 		float scale = Mathf.Pow(power / 100f, 1f / 3f);
 		float seaY = Datum.LocalSeaY, alt = localPos.y - seaY;
 		float maxAlt = isNuclear ? Mathf.Clamp(40f + 80f * scale, 250f, 2000f) : 40f + 80f * scale;
 		if (alt > maxAlt || alt < -2f * maxAlt) return;
+
+		
 		bool isTsunami = isNuclear && alt <= 35.0f && !Physics.Raycast(
 			new Vector3(localPos.x, seaY + 60f, localPos.z), Vector3.down, 59.5f, PhysicsLayers.StaticsMask, QueryTriggerInteraction.Ignore);
 		if (isTsunami ? !allowTsunami : !allowRing) return;
+
 		Vector3 datum = Datum.originPosition;
 		float altFactor = Mathf.Clamp01(1f - Mathf.Max(0f, alt) / Mathf.Max(maxAlt, 1f));
 		ExplosionRing r = new ExplosionRing
@@ -271,6 +307,7 @@ internal static class NuclearOceanOverlaySystem
 			r.PeakHeight = Mathf.Clamp(2.2f * scale, 0.6f, 8.5f) * altFactor;
 			r.PeakFoam = Mathf.Clamp(1.25f * scale, 0.65f, 2.2f) * altFactor;
 			r.PhaseK = 0.04f;
+
 			float dirLen = Mathf.Sqrt(directionalNormal.x * directionalNormal.x + directionalNormal.z * directionalNormal.z);
 			if (dirLen > 0.01f && directionalNormal.sqrMagnitude > 0.01f)
 			{
@@ -283,9 +320,11 @@ internal static class NuclearOceanOverlaySystem
 		}
 		Explosions[_explosionCursor++ % MaxExplosions] = r;
 	}
+
 	internal static void RecordDownwash(int sourceId, Vector3 localPos, float radius, float strength, bool isSupersonic = false)
 	{
 		if (!NuclearOceanPlugin.IsVisualEnabled || !NuclearOceanPlugin.IsDownwashOverlayEnabled) return;
+
 		Vector3 datum = Datum.originPosition;
 		float gx = localPos.x - datum.x, gz = localPos.z - datum.z;
 		int free = -1, oldest = 0, newest = -1;
@@ -308,6 +347,7 @@ internal static class NuclearOceanOverlaySystem
 				oldest = i;
 			}
 		}
+
 		if (newest >= 0)
 		{
 			ref DownwashStamp prev = ref Downwashes[newest];
@@ -320,6 +360,7 @@ internal static class NuclearOceanOverlaySystem
 				return;
 			}
 		}
+
 		Downwashes[free >= 0 ? free : oldest] = new DownwashStamp
 		{
 			Active = true,
@@ -332,9 +373,11 @@ internal static class NuclearOceanOverlaySystem
 			LastSeenTime = _simTime
 		};
 	}
+
 	internal static void SpawnSplash(Vector3 localPos, float sizeMeters)
 	{
 		if (!NuclearOceanPlugin.IsVisualEnabled || !NuclearOceanPlugin.IsSplashOverlaysEnabled) return;
+
 		float size = Mathf.Clamp(sizeMeters, 4f, 45f);
 		Vector3 datum = Datum.originPosition;
 		Splashes[_splashCursor++ % MaxSplashes] = new SplashRing
@@ -349,11 +392,13 @@ internal static class NuclearOceanOverlaySystem
 			PeakFoam = Mathf.Clamp01(0.45f + size * 0.025f)
 		};
 	}
+
 	internal static void SampleHeightAndSlopes(float gx, float gz, ref float height, ref float slopeX, ref float slopeZ, ref float foam)
 	{
 		float vx = 0f, vy = 0f, vz = 0f;
 		SampleHeightSlopesAndVel(gx, gz, ref height, ref slopeX, ref slopeZ, ref vx, ref vy, ref vz, ref foam);
 	}
+
 	internal static void SampleHeightSlopesAndVel(
 		float gx, float gz,
 		ref float height, ref float slopeX, ref float slopeZ,
@@ -365,9 +410,11 @@ internal static class NuclearOceanOverlaySystem
 			if (!r.Active || r.CurRadius < 1f) continue;
 			float dx = gx - r.GlobalX, dz = gz - r.GlobalZ, dSq = dx * dx + dz * dz;
 			if (dSq > r.OuterSq || dSq < r.InnerSq) continue;
+
 			float dist = Mathf.Sqrt(dSq), h, dHdR, surge, lift, ringFoam;
 			if (r.IsTsunami)
 			{
+				
 				float phase = (dist - r.CurRadius) * r.PhaseK;
 				if (phase < -Pi || phase > Pi) continue;
 				float denom = phase * phase + 1.0f, curve = 1.0f / denom - 0.10f, taper = 0.5f + 0.5f * Mathf.Cos(phase);
@@ -392,6 +439,7 @@ internal static class NuclearOceanOverlaySystem
 				lift = Mathf.Clamp(-dHdR * r.WaveSpeed * 0.5f, -10f, 12f);
 				ringFoam = crest * r.CurFoam * weight;
 			}
+
 			height += h;
 			if (dist > 0.5f)
 			{
@@ -404,6 +452,7 @@ internal static class NuclearOceanOverlaySystem
 			}
 			if (ringFoam > foam) foam = ringFoam;
 		}
+
 		for (int i = 0; ActiveDownwashCount > 0 && i < MaxDownwash; i++)
 		{
 			ref DownwashStamp dw = ref Downwashes[i];
@@ -413,6 +462,8 @@ internal static class NuclearOceanOverlaySystem
 			float radius = dw.Radius + age * (dw.IsSupersonic ? 11.5f : 4.6f), outer = radius * 2.1f;
 			float dx = gx - dw.GlobalX, dz = gz - dw.GlobalZ, dSq = dx * dx + dz * dz;
 			if (dSq > outer * outer) continue;
+
+			
 			float left = 1f - age / DownwashDuration;
 			float strength = dw.Strength * left * Mathf.Sqrt(left);
 			float dist = Mathf.Sqrt(dSq), u = dist / Mathf.Max(radius, 1f);
@@ -434,12 +485,14 @@ internal static class NuclearOceanOverlaySystem
 			}
 			foam = Mathf.Max(foam, Mathf.Clamp01((0.60f * bowl + 0.82f * rim) * strength));
 		}
+
 		for (int i = 0; ActiveSplashCount > 0 && i < MaxSplashes; i++)
 		{
 			ref SplashRing s = ref Splashes[i];
 			if (!s.Active || s.CurRadius < 0.5f) continue;
 			float dx = gx - s.GlobalX, dz = gz - s.GlobalZ, dSq = dx * dx + dz * dz, outer = s.CurRadius * 1.45f;
 			if (dSq > outer * outer) continue;
+
 			float dist = Mathf.Sqrt(dSq), u = dist / s.CurRadius, uRing = (u - 0.85f) / 0.22f;
 			float ring = Mathf.Exp(-uRing * uRing);
 			float dip = Mathf.Exp(-u * u * 3.5f) * 0.4f * (1f - s.NormAge);
@@ -453,6 +506,7 @@ internal static class NuclearOceanOverlaySystem
 			foam = Mathf.Max(foam, Mathf.Clamp01((ring * 0.85f + dip * 1.1f) * s.CurFoam));
 		}
 	}
+
 	internal static int CopyActiveDownwashes(DownwashStamp[] dst)
 	{
 		int count = 0;
@@ -460,6 +514,7 @@ internal static class NuclearOceanOverlaySystem
 			if (Downwashes[i].Active) dst[count++] = Downwashes[i];
 		return count;
 	}
+
 	internal static int CopyActiveExplosions(ExplosionRing[] dst)
 	{
 		int count = 0;
@@ -467,6 +522,7 @@ internal static class NuclearOceanOverlaySystem
 			if (Explosions[i].Active) dst[count++] = Explosions[i];
 		return count;
 	}
+
 	internal static int CopyActiveSplashes(SplashRing[] dst)
 	{
 		int count = 0;

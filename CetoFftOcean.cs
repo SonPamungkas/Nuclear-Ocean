@@ -2,7 +2,9 @@ using System;
 using System.Runtime.CompilerServices;
 using NuclearOcean.NuclearOceanFoam;
 using UnityEngine;
+
 namespace NuclearOcean;
+
 internal sealed class CetoFftOcean
 {
 	internal const int Size = 64;
@@ -13,24 +15,31 @@ internal sealed class CetoFftOcean
 	private const float WaveKm = 370f;
 	private const float WaveCm = 0.23f;
 	private const float TwoPi = 6.28318530718f;
+
 	private const float QueryMinErrorSq = 0.01f * 0.01f;
 	private const int QueryMaxIterations = 3;
+
 	private const float NuclearOceanGridScale = 0.025f;
 	private const float NuclearOceanMetersPerUnit = 67.2f;
 	internal const float CetoUnitToMeters = NuclearOceanGridScale * NuclearOceanMetersPerUnit;
+
 	private const float RawGrid0 = 1372f;
 	private const float RawGrid1 = 392f;
 	private const float RawGrid2 = 28f;
 	private const float RawGrid3 = 4f;
+
 	internal const float GridSize0 = RawGrid0 * CetoUnitToMeters;
 	internal const float GridSize1 = RawGrid1 * CetoUnitToMeters;
 	internal const float GridSize2 = RawGrid2 * CetoUnitToMeters;
 	internal const float GridSize3 = RawGrid3 * CetoUnitToMeters;
+
 	private static readonly float[] RawGridSizes = { RawGrid0, RawGrid1, RawGrid2, RawGrid3 };
 	private static readonly float[] CetoGridChoppyness = { 2.3f, 2.1f, 1.6f, 0.9f };
+
 	private readonly float[] _spectrum01 = new float[CellCount * 4];
 	private readonly float[] _spectrum23 = new float[CellCount * 4];
 	private readonly float[] _wTable = new float[CellCount * 4];
+
 	private readonly float[] _kxTable = new float[CellCount * 4];
 	private readonly float[] _kzTable = new float[CellCount * 4];
 	private readonly float[] _nxTable = new float[CellCount * 4];
@@ -38,10 +47,12 @@ internal sealed class CetoFftOcean
 	private readonly float[] _kLenSqTable = new float[CellCount * 4];
 	private readonly float[] _jMxxTable = new float[CellCount * 4];
 	private readonly float[] _jMzzTable = new float[CellCount * 4];
+
 	private readonly float[] _bufA = new float[CellCount * 4];
 	private readonly float[] _bufB = new float[CellCount * 4];
 	private readonly float[] _hCacheA = new float[CellCount * 2];
 	private readonly float[] _hCacheB = new float[CellCount * 2];
+
 	private readonly float[] _disp0 = new float[CellCount * 3];
 	private readonly float[] _disp1 = new float[CellCount * 3];
 	private readonly float[] _disp2 = new float[CellCount * 3];
@@ -56,12 +67,15 @@ internal sealed class CetoFftOcean
 	private readonly float[] _foam1 = new float[CellCount];
 	private readonly float[] _foam2 = new float[CellCount];
 	private readonly float[] _foam3 = new float[CellCount];
+
 	private readonly int[] _bitReverse = new int[Size];
 	private readonly float[] _cosTable = new float[Passes * Size];
 	private readonly float[] _sinTable = new float[Passes * Size];
+
 	private readonly Color32[] _normalPixels2 = new Color32[CellCount];
 	private readonly Color32[] _normalPixels3 = new Color32[CellCount];
 	private int _normalUploadCounter;
+
 	private float _builtWindSpeed = -1f;
 	private float _builtWindDirRad = -999f;
 	private float _builtWaveAge = -1f;
@@ -76,13 +90,16 @@ internal sealed class CetoFftOcean
 	private float _activeInvGrid2 = 1f / GridSize2;
 	private float _activeInvGrid3 = 1f / GridSize3;
 	private float _maxH0, _maxH1, _maxH2;
+
 	internal float ActiveGridSize1 => RawGrid1 * _activeUnitToMeters;
 	internal float ActiveGridSize2 => RawGrid2 * _activeUnitToMeters;
 	internal float MaxDisplacementY => Mathf.Clamp(_maxH0 + _maxH1 + _maxH2, 0.75f, 40f * _activeUnitToMeters);
+
 	internal CetoFftOcean()
 	{
 		BuildTables();
 	}
+
 	private void BuildTables()
 	{
 		for (int i = 0; i < Size; i++)
@@ -91,6 +108,7 @@ internal sealed class CetoFftOcean
 			for (int b = 0; b < Passes; b++) { rev = (rev << 1) | (x & 1); x >>= 1; }
 			_bitReverse[i] = rev;
 		}
+
 		for (int p = 0; p < Passes; p++)
 		{
 			int blockSize = 1 << (p + 1);
@@ -104,6 +122,7 @@ internal sealed class CetoFftOcean
 				_sinTable[pOff + k] = Mathf.Sin(angle);
 			}
 		}
+
 		for (int g = 0; g < 4; g++)
 		{
 			int gOff = g * CellCount;
@@ -131,11 +150,13 @@ internal sealed class CetoFftOcean
 			}
 		}
 	}
+
 	private void EnsureJacobianTables(float foamSmoothing)
 	{
 		if (Mathf.Abs(foamSmoothing - _builtFoamSmoothing) <= 1e-4f) return;
 		_builtFoamSmoothing = foamSmoothing;
 		float foamSmoothK = 0.0022f * foamSmoothing * 0.5f;
+
 		for (int idx = 0; idx < CellCount * 4; idx++)
 		{
 			float kLenSq = _kLenSqTable[idx];
@@ -152,6 +173,7 @@ internal sealed class CetoFftOcean
 			}
 		}
 	}
+
 	internal void Update(float simTime, float seaState, Vector2 windDirXZ, float heightScale)
 	{
 		float windSpeed = SeaStateToWindSpeed(seaState);
@@ -163,6 +185,7 @@ internal sealed class CetoFftOcean
 		_activeInvGrid1 = 1f / (RawGrid1 * _activeUnitToMeters);
 		_activeInvGrid2 = 1f / (RawGrid2 * _activeUnitToMeters);
 		_activeInvGrid3 = 1f / (RawGrid3 * _activeUnitToMeters);
+
 		bool spectrumRebuilt = false;
 		if (Mathf.Abs(windSpeed - _builtWindSpeed) > 0.25f
 			|| Mathf.Abs(waveAge - _builtWaveAge) > 0.01f
@@ -174,23 +197,29 @@ internal sealed class CetoFftOcean
 			_builtWaveAge = waveAge;
 			spectrumRebuilt = true;
 		}
+
 		EnsureJacobianTables(Mathf.Clamp(NuclearOceanPlugin.FoamSmoothingValue, 1f, 6f));
+
 		float cfgChoppy = Mathf.Clamp(NuclearOceanPlugin.ChoppynessValue, 0f, 1.2f);
 		_currentSeaState = seaState;
 		_currentChoppyness = Mathf.Lerp(0.42f, 0.78f, Mathf.Clamp01(seaState * 0.125f)) * cfgChoppy;
 		_currentHeightScale = Mathf.Clamp(heightScale, 0.1f, 2.5f);
+
 		if (!spectrumRebuilt && Mathf.Abs(simTime - _lastUpdateTime) < 0.0005f) return;
 		_lastUpdateTime = simTime;
+
 		float waveSpeed = Mathf.Clamp(NuclearOceanPlugin.WaveSpeedValue, 0f, 10f);
 		float cetoTime = simTime * waveSpeed;
 		EvaluateGridPair(cetoTime, waveSpeed, _spectrum01, 0, RawGrid0, RawGrid1, _disp0, _disp1, _slope0, _slope1, _vel0, _vel1, _foam0, _foam1, computeVel: true);
 		EvaluateGridPair(cetoTime, waveSpeed, _spectrum23, 2, RawGrid2, RawGrid3, _disp2, _disp3, _slope2, _slope3, null, null, _foam2, _foam3, computeVel: false);
 	}
+
 	internal static float SeaStateToWindSpeed(float seaState)
 	{
 		float ss = Mathf.Clamp(seaState, 0f, 12f);
 		return ss <= 0.05f ? 0.5f : ss;
 	}
+
 	private void RebuildSpectrum(float windSpeed, float windDirRad, float waveAge)
 	{
 		float U10 = Mathf.Clamp(windSpeed, 0.8f, 30f);
@@ -208,6 +237,7 @@ internal sealed class CetoFftOcean
 		float log2_4 = Mathf.Log(2f) * 0.25f;
 		float am = 0.13f * uStar / WaveCm;
 		float sqrt10 = Mathf.Sqrt(10f);
+
 		Span<float> kMinBand = stackalloc float[4]
 		{
 			Mathf.PI / RawGrid0,
@@ -215,9 +245,11 @@ internal sealed class CetoFftOcean
 			Mathf.PI * Size / RawGrid1,
 			Mathf.PI * Size / RawGrid2
 		};
+
 		float cosWind = Mathf.Cos(windDirRad);
 		float sinWind = Mathf.Sin(windDirRad);
 		uint rngState = 0x5EA90EEAu;
+
 		for (int y = 0; y < Size; y++)
 		{
 			float jIdx = y >= Size / 2 ? y - Size : y;
@@ -225,6 +257,7 @@ internal sealed class CetoFftOcean
 			{
 				float iIdx = x >= Size / 2 ? x - Size : x;
 				int cell = y * Size + x;
+
 				for (int g = 0; g < 4; g++)
 				{
 					float dk = TwoPi / RawGridSizes[g];
@@ -232,6 +265,7 @@ internal sealed class CetoFftOcean
 					float kyRaw = jIdx * dk;
 					float kRaw = Mathf.Sqrt(kxRaw * kxRaw + kyRaw * kyRaw);
 					_wTable[cell * 4 + g] = OmegaDispersion(kRaw);
+
 					float sampleAmp = 0f;
 					if (Mathf.Abs(kxRaw) >= kMinBand[g] || Mathf.Abs(kyRaw) >= kMinBand[g])
 					{
@@ -246,17 +280,21 @@ internal sealed class CetoFftOcean
 							float jp = Mathf.Pow(gamma, p);
 							float Fp = Lpm * jp * Mathf.Exp(-waveAge / sqrt10 * sqrtRatio);
 							float Bl = halfAlphaPCp / c * Fp;
+
 							float kmRatio = kRaw / WaveKm - 1f;
 							float Fm = Mathf.Exp(-0.25f * kmRatio * kmRatio);
 							float Bh = halfAlphamCm / c * Fm * Lpm;
+
 							float delta = (float)Math.Tanh(log2_4 + 4f * Math.Pow(c / cp, 2.5) + am * Math.Pow(WaveCm / c, 2.5));
 							float phi = Mathf.Atan2(ky, kx);
 							float dirBias = Mathf.Sqrt(Mathf.Max(kx / kRaw, 0f));
 							float S = 2f * (Bl + Bh) * (1f + delta * Mathf.Cos(2f * phi)) / (TwoPi * kRaw * kRaw * kRaw * kRaw) * dirBias;
+
 							if (S > 0f && !float.IsNaN(S) && !float.IsInfinity(S))
 								sampleAmp = Mathf.Sqrt(S * 0.5f) * dk * 1.4142135f;
 						}
 					}
+
 					float phase = NextFloat01(ref rngState) * TwoPi;
 					float sr = sampleAmp * Mathf.Cos(phase);
 					float si = sampleAmp * Mathf.Sin(phase);
@@ -276,6 +314,7 @@ internal sealed class CetoFftOcean
 			}
 		}
 	}
+
 	private void EvaluateGridPair(
 		float t, float waveSpeed, float[] specPair, int gridBase, float sizeA, float sizeB,
 		float[] dispA, float[] dispB, float[] slopeA, float[] slopeB, float[] velA, float[] velB,
@@ -293,6 +332,7 @@ internal sealed class CetoFftOcean
 				int ci4 = (crow + cx) << 2;
 				int o = i << 2;
 				int hOff = i << 1;
+
 				float wA = _wTable[o + gridBase];
 				float wtA = wA * t;
 				float cA = Mathf.Cos(wtA), sA = Mathf.Sin(wtA);
@@ -302,6 +342,7 @@ internal sealed class CetoFftOcean
 				float hAi = (a0r - a1r) * sA + (a0i - a1i) * cA;
 				_hCacheA[hOff] = hAr;
 				_hCacheA[hOff + 1] = hAi;
+
 				float wB = _wTable[o + gridBase + 1];
 				float wtB = wB * t;
 				float cB = Mathf.Cos(wtB), sB = Mathf.Sin(wtB);
@@ -311,8 +352,10 @@ internal sealed class CetoFftOcean
 				float hBi = (b0r - b1r) * sB + (b0i - b1i) * cB;
 				_hCacheB[hOff] = hBr;
 				_hCacheB[hOff + 1] = hBi;
+
 				_bufA[o] = hAr - hBi;
 				_bufA[o + 1] = hAi + hBr;
+
 				if (doVel)
 				{
 					float vAr = (-(a0r + a1r) * sA - (a0i + a1i) * cA) * wA;
@@ -329,6 +372,7 @@ internal sealed class CetoFftOcean
 				}
 			}
 		}
+
 		RunFft2D(_bufA, _bufB);
 		float hScale = _currentHeightScale;
 		float dispScaleY = _activeUnitToMeters * hScale;
@@ -344,6 +388,7 @@ internal sealed class CetoFftOcean
 				velB[i] = _bufA[o + 3] * velScaleY;
 			}
 		}
+
 		int gOffA = gridBase * CellCount;
 		int gOffB = (gridBase + 1) * CellCount;
 		for (int i = 0; i < CellCount; i++)
@@ -367,6 +412,7 @@ internal sealed class CetoFftOcean
 			slopeB[s] = _bufA[o + 2] * hScale;
 			slopeB[s + 1] = _bufA[o + 3] * hScale;
 		}
+
 		for (int i = 0; i < CellCount; i++)
 		{
 			int hOff = i << 1, o = i << 2;
@@ -380,6 +426,7 @@ internal sealed class CetoFftOcean
 			_bufA[o + 3] = nxB * hBr - nzB * hBi;
 		}
 		RunFft2D(_bufA, _bufB);
+
 		float chopA = CetoGridChoppyness[gridBase & 3] * _currentChoppyness * dispScaleY;
 		float chopB = CetoGridChoppyness[(gridBase + 1) & 3] * _currentChoppyness * dispScaleY;
 		float sumSqA = 0f, sumSqB = 0f, maxAbsA = 0f, maxAbsB = 0f;
@@ -390,6 +437,7 @@ internal sealed class CetoFftOcean
 			dispA[d + 2] = _bufA[o + 1] * chopA;
 			dispB[d] = _bufA[o + 2] * chopB;
 			dispB[d + 2] = _bufA[o + 3] * chopB;
+
 			float hyA = dispA[d + 1], hyB = dispB[d + 1];
 			sumSqA += hyA * hyA;
 			sumSqB += hyB * hyB;
@@ -398,10 +446,12 @@ internal sealed class CetoFftOcean
 			if (ayA > maxAbsA) maxAbsA = ayA;
 			if (ayB > maxAbsB) maxAbsB = ayB;
 		}
+
 		float rmsA = Mathf.Sqrt(sumSqA * (1f / CellCount));
 		float rmsB = Mathf.Sqrt(sumSqB * (1f / CellCount));
 		if (gridBase == 0) { _maxH0 = maxAbsA; _maxH1 = maxAbsB; }
 		else _maxH2 = maxAbsA;
+
 		bool foamActiveA = rmsA >= 0.004f && _currentSeaState >= 0.25f;
 		bool foamActiveB = rmsB >= 0.004f && _currentSeaState >= 0.25f;
 		if (!foamActiveA && !foamActiveB)
@@ -410,6 +460,7 @@ internal sealed class CetoFftOcean
 			Array.Fill(foamB, NuclearOceanOceanFoamConstants.FoamCoverage);
 			return;
 		}
+
 		for (int i = 0; i < CellCount; i++)
 		{
 			int hOff = i << 1, o = i << 2;
@@ -421,6 +472,7 @@ internal sealed class CetoFftOcean
 				_bufA[o + 1] = mxx * hi + mzz * hr;
 			}
 			else { _bufA[o] = 0f; _bufA[o + 1] = 0f; }
+
 			if (foamActiveB)
 			{
 				float mxx = _jMxxTable[gOffB + i], mzz = _jMzzTable[gOffB + i];
@@ -431,6 +483,7 @@ internal sealed class CetoFftOcean
 			else { _bufA[o + 2] = 0f; _bufA[o + 3] = 0f; }
 		}
 		RunFft2D(_bufA, _bufB);
+
 		float inv2CellA = chopA > 1e-5f ? (Size / (2f * sizeA)) / chopA : 0f;
 		float inv2CellB = chopB > 1e-5f ? (Size / (2f * sizeB)) / chopB : 0f;
 		float cfgChop = NuclearOceanPlugin.ChoppynessValue;
@@ -438,6 +491,7 @@ internal sealed class CetoFftOcean
 		float cJacB = NuclearOceanOceanFoamConstants.GridChoppyness[(gridBase + 1) & 3] * cfgChop;
 		float foamAmt = NuclearOceanPlugin.FoamAmountValue;
 		float foamCov = NuclearOceanPlugin.FoamCoverageValue;
+
 		for (int y = 0; y < Size; y++)
 		{
 			int yp = (y + 1) & SizeMask, ym = (y - 1) & SizeMask;
@@ -449,12 +503,14 @@ internal sealed class CetoFftOcean
 				int o = idx << 2;
 				int iXp = (row + xp) * 3, iXm = (row + xm) * 3;
 				int iYp = (rowYp + x) * 3, iYm = (rowYm + x) * 3;
+
 				if (foamActiveA)
 				{
 					float dDxdZ = 0.5f * ((dispA[iYp] - dispA[iYm]) + (dispA[iXp + 2] - dispA[iXm + 2])) * inv2CellA * hScale;
 					foamA[idx] = CetoFoamCopy.EvaluateSignedJacobianFast(cJacA, foamAmt, foamCov, _bufA[o] * hScale, _bufA[o + 1] * hScale, dDxdZ);
 				}
 				else foamA[idx] = NuclearOceanOceanFoamConstants.FoamCoverage;
+
 				if (foamActiveB)
 				{
 					float dDxdZ = 0.5f * ((dispB[iYp] - dispB[iYm]) + (dispB[iXp + 2] - dispB[iXm + 2])) * inv2CellB * hScale;
@@ -464,12 +520,14 @@ internal sealed class CetoFftOcean
 			}
 		}
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float SmoothStep(float edge0, float edge1, float x)
 	{
 		float t = Mathf.Clamp01((x - edge0) / Mathf.Max(edge1 - edge0, 1e-5f));
 		return t * t * (3f - 2f * t);
 	}
+
 	private void RunFft2D(float[] data, float[] scratch)
 	{
 		for (int y = 0; y < Size; y++)
@@ -486,6 +544,7 @@ internal sealed class CetoFftOcean
 			}
 			Fft1DInPlace(scratch, rowOff, 1);
 		}
+
 		for (int x = 0; x < Size; x++)
 		{
 			for (int y = 0; y < Size; y++)
@@ -500,6 +559,7 @@ internal sealed class CetoFftOcean
 			Fft1DInPlace(data, x, Size);
 		}
 	}
+
 	private void Fft1DInPlace(float[] buf, int startIdx, int stride)
 	{
 		int stride4 = stride << 2;
@@ -518,6 +578,7 @@ internal sealed class CetoFftOcean
 					float wr = _cosTable[pOff + j];
 					float wi = _sinTable[pOff + j];
 					int i1 = i0 + halfStride4;
+
 					float b10 = buf[i1], b11 = buf[i1 + 1];
 					float tr0 = b10 * wr - b11 * wi;
 					float ti0 = b10 * wi + b11 * wr;
@@ -526,6 +587,7 @@ internal sealed class CetoFftOcean
 					buf[i0 + 1] = ui0 + ti0;
 					buf[i1] = ur0 - tr0;
 					buf[i1 + 1] = ui0 - ti0;
+
 					float b12 = buf[i1 + 2], b13 = buf[i1 + 3];
 					float tr1 = b12 * wr - b13 * wi;
 					float ti1 = b12 * wi + b13 * wr;
@@ -538,12 +600,14 @@ internal sealed class CetoFftOcean
 			}
 		}
 	}
+
 	private void SolveChoppyUV(float gx, float gz, out float qx, out float qz, out float h0, out float h1)
 	{
 		float dispX = gx, dispZ = gz;
 		qx = gx;
 		qz = gz;
 		h0 = h1 = 0f;
+
 		int iter = 0;
 		float errSq;
 		do
@@ -560,6 +624,7 @@ internal sealed class CetoFftOcean
 		}
 		while (errSq > QueryMinErrorSq && iter <= QueryMaxIterations);
 	}
+
 	internal void SampleShipFootprintFast(
 		float gx, float gz, float patchSpan, float chopWeight,
 		out float height, out float slopeX, out float slopeZ, out float velY)
@@ -567,25 +632,31 @@ internal sealed class CetoFftOcean
 		SolveChoppyUV(gx, gz, out float qx, out float qz, out float h0C, out float h1C);
 		float g1Weight = Mathf.Lerp(0.65f, 1.00f, Mathf.Clamp01(chopWeight));
 		float hC = h0C + h1C * g1Weight;
+
 		float u0 = qx * _activeInvGrid0, v0 = qz * _activeInvGrid0;
 		float u1 = qx * _activeInvGrid1, v1 = qz * _activeInvGrid1;
 		float du0 = patchSpan * _activeInvGrid0, du1 = patchSpan * _activeInvGrid1;
+
 		float hE = SampleDispY(_disp0, u0 + du0, v0) + SampleDispY(_disp1, u1 + du1, v1) * g1Weight;
 		float hW = SampleDispY(_disp0, u0 - du0, v0) + SampleDispY(_disp1, u1 - du1, v1) * g1Weight;
 		float hN = SampleDispY(_disp0, u0, v0 + du0) + SampleDispY(_disp1, u1, v1 + du1) * g1Weight;
 		float hS = SampleDispY(_disp0, u0, v0 - du0) + SampleDispY(_disp1, u1, v1 - du1) * g1Weight;
+
 		SampleSlopeAndVel(_slope0, _vel0, u0, v0, out float sx0, out float sz0, out float v0y);
 		SampleSlopeAndVel(_slope1, _vel1, u1, v1, out float sx1, out float sz1, out float v1y);
+
 		height = Mathf.Clamp(hC * 0.44f + (hE + hW + hN + hS) * 0.14f, -40f, 40f);
 		slopeX = sx0 + sx1 * g1Weight;
 		slopeZ = sz0 + sz1 * g1Weight;
 		velY = v0y + v1y * g1Weight;
 	}
+
 	internal float SampleHeightOnly(float gx, float gz)
 	{
 		SolveChoppyUV(gx, gz, out _, out _, out float h0, out float h1);
 		return Mathf.Clamp(h0 + h1, -40f, 40f);
 	}
+
 	internal void SampleVisual(
 		float gx, float gz, float distFromCam, float shadowDist,
 		out float dx, out float dy, out float dz,
@@ -596,11 +667,13 @@ internal sealed class CetoFftOcean
 			out float dx0, out float dy0, out float dz0, out float sx0, out float sz0, out float j0);
 		SampleGridAll(_disp1, _slope1, _foam1, gx * _activeInvGrid1, gz * _activeInvGrid1,
 			out float dx1, out float dy1, out float dz1, out float sx1, out float sz1, out float j1);
+
 		dx = dx0 + dx1;
 		dy = dy0 + dy1;
 		dz = dz0 + dz1;
 		slopeX = sx0 + sx1;
 		slopeZ = sz0 + sz1;
+
 		float j2 = 0f, j3 = 0f;
 		float fade2 = distFromCam <= shadowDist ? 1f : 1f - (distFromCam - shadowDist) / Mathf.Max(shadowDist, 500f);
 		if (fade2 > 0.005f)
@@ -615,6 +688,7 @@ internal sealed class CetoFftOcean
 			slopeX += sx2 * sf2;
 			slopeZ += sz2 * sf2;
 		}
+
 		float fade3 = distFromCam <= shadowDist ? 1f : 1f - (distFromCam - shadowDist) / Mathf.Max(shadowDist * 0.5f, 300f);
 		if (fade3 > 0.005f)
 		{
@@ -628,16 +702,19 @@ internal sealed class CetoFftOcean
 			slopeX += sx3 * sf3;
 			slopeZ += sz3 * sf3;
 		}
+
 		float nyquist3 = Mathf.Clamp01(1f - (distFromCam - 45f) * (1f / 140f));
 		float nyquist2 = Mathf.Clamp01(1f - (distFromCam - 220f) * (1f / 680f));
 		foam = CetoFoamCopy.CombineSignedGrids(j0, j1, j2 * nyquist2, j3 * nyquist3);
 	}
+
 	internal float EvaluateAltitudeSnowlineFoam(float shipWaveRaise, float shipWavePeak)
 	{
 		if (shipWaveRaise <= 0.03f) return 0f;
 		float normH = shipWaveRaise / (shipWavePeak > 0.85f ? shipWavePeak : 0.85f);
 		return SmoothStep(0.04f, 0.22f, normH) * (1f - SmoothStep(0.28f, 1.05f, normH) * 0.82f) * 0.78f;
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void SampleGridAll(
 		float[] disp, float[] slope, float[] foam, float u, float v,
@@ -653,18 +730,23 @@ internal sealed class CetoFftOcean
 		int x1 = (x0 + 1) & SizeMask, z1 = (z0 + 1) & SizeMask;
 		float tx = fx - ix, tz = fz - iz;
 		float omx = 1f - tx, omz = 1f - tz;
+
 		float w00 = omx * omz, w10 = tx * omz, w01 = omx * tz, w11 = tx * tz;
 		int r0 = z0 << 6, r1 = z1 << 6;
 		int p00 = r0 + x0, p10 = r0 + x1, p01 = r1 + x0, p11 = r1 + x1;
+
 		int d00 = p00 * 3, d10 = p10 * 3, d01 = p01 * 3, d11 = p11 * 3;
 		dx = disp[d00] * w00 + disp[d10] * w10 + disp[d01] * w01 + disp[d11] * w11;
 		dy = disp[d00 + 1] * w00 + disp[d10 + 1] * w10 + disp[d01 + 1] * w01 + disp[d11 + 1] * w11;
 		dz = disp[d00 + 2] * w00 + disp[d10 + 2] * w10 + disp[d01 + 2] * w01 + disp[d11 + 2] * w11;
+
 		int s00 = p00 << 1, s10 = p10 << 1, s01 = p01 << 1, s11 = p11 << 1;
 		sx = slope[s00] * w00 + slope[s10] * w10 + slope[s01] * w01 + slope[s11] * w11;
 		sz = slope[s00 + 1] * w00 + slope[s10 + 1] * w10 + slope[s01 + 1] * w01 + slope[s11 + 1] * w11;
+
 		jf = foam[p00] * w00 + foam[p10] * w10 + foam[p01] * w01 + foam[p11] * w11;
 	}
+
 	internal void UploadNormalMaps(Texture2D chopNormalTex, Texture2D capillaryNormalTex, float normalStrength)
 	{
 		if ((_normalUploadCounter++ & 1) == 0)
@@ -683,6 +765,7 @@ internal sealed class CetoFftOcean
 			capillaryNormalTex.Apply(updateMipmaps: true, makeNoLongerReadable: false);
 		}
 	}
+
 	private static void FillNormalPixels(float[] slopes, Color32[] pixels, float strength)
 	{
 		for (int i = 0; i < CellCount; i++)
@@ -692,6 +775,7 @@ internal sealed class CetoFftOcean
 			float invLen = 1f / Mathf.Sqrt(nx * nx + ny * ny + 1f);
 			nx *= invLen;
 			ny *= invLen;
+
 			int r = (int)((nx * 0.5f + 0.5f) * 255f + 0.5f);
 			if (r < 0) r = 0; else if (r > 255) r = 255;
 			int g = (int)((ny * 0.5f + 0.5f) * 255f + 0.5f);
@@ -701,9 +785,11 @@ internal sealed class CetoFftOcean
 			pixels[i] = new Color32((byte)r, (byte)g, (byte)b, 255);
 		}
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float OmegaDispersion(float k) =>
 		Mathf.Sqrt(Gravity * k * (1f + (k * k) * (1f / (WaveKm * WaveKm))));
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float NextFloat01(ref uint state)
 	{
@@ -712,6 +798,7 @@ internal sealed class CetoFftOcean
 		state ^= state << 5;
 		return (state & 0x00FFFFFFu) * (1f / 16777216f);
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float SampleDispY(float[] disp, float u, float v)
 	{
@@ -731,6 +818,7 @@ internal sealed class CetoFftOcean
 			+ disp[(r1 + x0) * 3 + 1] * (omx * tz)
 			+ disp[(r1 + x1) * 3 + 1] * (tx * tz);
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void SampleSlopeAndVel(float[] slope, float[] vel, float u, float v, out float sx, out float sz, out float vy)
 	{
@@ -745,12 +833,14 @@ internal sealed class CetoFftOcean
 		float tx = fx - ix, tz = fz - iz;
 		float omx = 1f - tx, omz = 1f - tz;
 		float w00 = omx * omz, w10 = tx * omz, w01 = omx * tz, w11 = tx * tz;
+
 		int p00 = (z0 << 6) + x0, p10 = (z0 << 6) + x1, p01 = (z1 << 6) + x0, p11 = (z1 << 6) + x1;
 		int s00 = p00 << 1, s10 = p10 << 1, s01 = p01 << 1, s11 = p11 << 1;
 		sx = slope[s00] * w00 + slope[s10] * w10 + slope[s01] * w01 + slope[s11] * w11;
 		sz = slope[s00 + 1] * w00 + slope[s10 + 1] * w10 + slope[s01 + 1] * w01 + slope[s11 + 1] * w11;
 		vy = vel[p00] * w00 + vel[p10] * w10 + vel[p01] * w01 + vel[p11] * w11;
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void SampleBilinear3(float[] grid, float u, float v, out float rx, out float ry, out float rz)
 	{
@@ -765,6 +855,7 @@ internal sealed class CetoFftOcean
 		float tx = fx - ix, tz = fz - iz;
 		float omx = 1f - tx, omz = 1f - tz;
 		float w00 = omx * omz, w10 = tx * omz, w01 = omx * tz, w11 = tx * tz;
+
 		int r0 = z0 << 6, r1 = z1 << 6;
 		int i00 = (r0 + x0) * 3, i10 = (r0 + x1) * 3, i01 = (r1 + x0) * 3, i11 = (r1 + x1) * 3;
 		rx = grid[i00] * w00 + grid[i10] * w10 + grid[i01] * w01 + grid[i11] * w11;

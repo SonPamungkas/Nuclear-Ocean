@@ -7,7 +7,9 @@ using Unity.Jobs;
 using UnityEngine;
 using UnityEngine.Pool;
 using PrefabEffect = ParticleEffectManager.PrefabEffect;
+
 namespace NuclearOcean;
+
 internal static class NuclearOptionPatches
 {
 	private static readonly AccessTools.FieldRef<LevelInfo, Transform> WaterPlaneRef = AccessTools.FieldRefAccess<LevelInfo, Transform>("waterPlane");
@@ -29,25 +31,34 @@ internal static class NuclearOptionPatches
 	private static readonly AccessTools.FieldRef<WaterJobsSettings, int> JobCountRef = AccessTools.FieldRefAccess<WaterJobsSettings, int>("countInJob");
 	private static readonly AccessTools.FieldRef<WaterJobsSettings, JobHandle> JobHandleRef = AccessTools.FieldRefAccess<WaterJobsSettings, JobHandle>("handleMath");
 	private static readonly AccessTools.FieldRef<WaterJobsSettings, ShipPart[]> JobPartsRef = AccessTools.FieldRefAccess<WaterJobsSettings, ShipPart[]>("partsInJob");
+
+	
 	private static readonly ConditionalWeakTable<PrefabEffect, StrongBox<float>> SplashSizes = new ConditionalWeakTable<PrefabEffect, StrongBox<float>>();
+
 	private static bool DownwashOn => NuclearOceanPlugin.IsVisualEnabled && NuclearOceanPlugin.IsDownwashOverlayEnabled;
 	private static bool SplashesOn => NuclearOceanPlugin.IsVisualEnabled && NuclearOceanPlugin.IsSplashOverlaysEnabled;
+
 	private static void LogError(string source, Exception ex) => NuclearOceanPlugin.Log?.LogError($"[{source}] {ex}");
+
 	private static void RegisterSplash(PrefabEffect effect, float size)
 	{
 		if (!SplashSizes.TryGetValue(effect, out _)) SplashSizes.Add(effect, new StrongBox<float>(size));
 	}
+
 	private static bool IsInland(Vector3 pos, float maxHeightAbove)
 	{
 		WaveField.GetLocalWaterSurfaceY(pos, maxHeightAbove, out bool isInland);
 		return isInland;
 	}
+
 	private static float WaveHeightAt(Vector3 pos, Vector3 datum) => WaveField.SampleHeight(pos.x - datum.x, pos.z - datum.z);
+
 	private static Vector3 Flatten(Vector3 v)
 	{
 		v.y = 0f;
 		return v.sqrMagnitude > 1e-4f ? v.normalized : v;
 	}
+
 	[HarmonyPatch(typeof(LevelInfo), nameof(LevelInfo.ApplyMapSettings))]
 	private static class MapLoadedPatch
 	{
@@ -57,16 +68,19 @@ internal static class NuclearOptionPatches
 			NuclearOceanRenderer.NotifyMapLoaded();
 		}
 	}
+
 	[HarmonyPatch(typeof(MissionManager), nameof(MissionManager.StartMission))]
 	private static class StartMissionPatch
 	{
 		private static void Postfix() => WaveField.Reset();
 	}
+
 	[HarmonyPatch(typeof(MissionManager), nameof(MissionManager.RestartMission))]
 	private static class RestartMissionPatch
 	{
 		private static void Prefix() => WaveField.Reset();
 	}
+
 	[HarmonyPatch(typeof(LevelInfo), "UpdateWaterPlane")]
 	private static class UpdateWaterPlanePatch
 	{
@@ -79,11 +93,14 @@ internal static class NuclearOptionPatches
 			catch (Exception ex) { LogError(nameof(UpdateWaterPlanePatch), ex); }
 		}
 	}
+
 	[HarmonyPatch(typeof(Dam), "Dam_OnUnitDestroyed")]
 	private static class DamFloodPatch
 	{
 		private static void Postfix() => NuclearOceanRenderer.NotifyDamFloodStarted();
 	}
+
+	
 	[HarmonyPatch(typeof(WaterJobsSettings), nameof(WaterJobsSettings.FinishJob))]
 	private static class WaterJobsFinishPatch
 	{
@@ -103,6 +120,7 @@ internal static class NuclearOptionPatches
 			}
 			catch (Exception ex) { LogError(nameof(WaterJobsFinishPatch), ex); }
 		}
+
 		private static void ApplyWaves(NativeArray<Ptr<ShipPartFields>> fields, NativeArray<JobTransformValues> transforms, ShipPart[] parts, int count)
 		{
 			float seaY = Datum.LocalSeaY;
@@ -111,6 +129,7 @@ internal static class NuclearOptionPatches
 			Ship lastShip = null;
 			ShipHullState lastHull = null;
 			bool lastInland = false;
+
 			for (int i = 0; i < count; i++)
 			{
 				ref ShipPartFields f = ref fields[i].Ref();
@@ -121,6 +140,7 @@ internal static class NuclearOptionPatches
 				float chopWeight = 0.50f, patchSpan = 6f;
 				if (part != null && part.parentUnit is Ship ship)
 				{
+					
 					if (!ReferenceEquals(ship, lastShip))
 					{
 						lastShip = ship;
@@ -139,6 +159,7 @@ internal static class NuclearOptionPatches
 					patchSpan = Mathf.Clamp(hull.HalfBeam * 0.75f, 3f, 14f);
 				}
 				else if (IsInland(pos, Mathf.Max(f.partHeight * 2f, 20f))) continue;
+
 				WaveField.SampleShipFootprintPhysics(pos.x - datum.x, pos.z - datum.z, patchSpan, chopWeight,
 					out float waveH, out float slopeX, out float slopeZ, out float velX, out float velY, out float velZ);
 				float partHeight = Mathf.Max(f.partHeight, 0.25f);
@@ -151,9 +172,12 @@ internal static class NuclearOptionPatches
 					hull.LiveSlopeZSum += slopeZ;
 					hull.LivePartSamples++;
 				}
+
+				
 				Vector3 force = new Vector3(0f, Mathf.Lerp(1.2f, 1000f, submerged) * 9.81f * f.displacement, 0f);
 				if (submerged > 0.001f)
 				{
+					
 					float depth = Mathf.Max(0f, seaY + waveH - pos.y);
 					float atten = 1f / (1f + 0.16f * depth);
 					Vector3 relVel = new Vector3(
@@ -163,11 +187,14 @@ internal static class NuclearOptionPatches
 					force += Drag(in f, tv.Rotation, relVel, submerged) + Slam(in f, relVel, slopeX, slopeZ, submerged);
 				}
 				if (!float.IsFinite(force.x) || !float.IsFinite(force.y) || !float.IsFinite(force.z)) force = Vector3.zero;
+
 				f.forcePosition = pos;
 				f.force = force;
 				f.submergedAmount = submerged;
 			}
 		}
+
+		
 		private static Vector3 Drag(in ShipPartFields f, Quaternion rotation, Vector3 relVel, float submerged)
 		{
 			Vector3 fwd = rotation * Vector3.forward, right = rotation * Vector3.right, up = rotation * Vector3.up;
@@ -178,6 +205,8 @@ internal static class NuclearOptionPatches
 			float du = vu * (vu <= 0f ? Mathf.Abs(vu) * 1.26f + 0.72f : Mathf.Abs(vu) * 0.54f + 0.34f) * f.directionalDrag.y * wet;
 			return Vector3.ClampMagnitude(fwd * -df + right * -dr + up * -du, f.mass * 500f);
 		}
+
+		
 		private static Vector3 Slam(in ShipPartFields f, Vector3 relVel, float slopeX, float slopeZ, float submerged)
 		{
 			if (submerged <= 0.04f || submerged >= 0.78f) return Vector3.zero;
@@ -187,6 +216,8 @@ internal static class NuclearOptionPatches
 			return normal * Mathf.Min(speed * speed * f.mass * 1.25f * (4f * submerged * (1f - submerged)), f.mass * 26f);
 		}
 	}
+
+	
 	[HarmonyPatch(typeof(ShipPropulsion), "FixedUpdate")]
 	private static class PropellerSubmersionPatch
 	{
@@ -206,11 +237,14 @@ internal static class NuclearOptionPatches
 			}
 			catch { }
 		}
+
 		private static void Postfix(ShipPropulsion __instance, bool __state)
 		{
 			if (__state) PropUnderwaterRef(__instance) = true;
 		}
 	}
+
+	
 	[HarmonyPatch(typeof(Ship), "UpdateParticles")]
 	private static class SuppressVanillaWakePatch
 	{
@@ -227,6 +261,7 @@ internal static class NuclearOptionPatches
 			catch { return true; }
 		}
 	}
+
 	[HarmonyPatch(typeof(Ship), "ApplyJobResults")]
 	private static class ShipMotionPatch
 	{
@@ -243,6 +278,7 @@ internal static class NuclearOptionPatches
 			}
 			catch (Exception ex) { LogError(nameof(ShipMotionPatch), ex); }
 		}
+
 		private static void ApplyMotion(Ship ship, Rigidbody rb, ShipHullState hull)
 		{
 			if (!hull.BaseDragCaptured)
@@ -253,9 +289,11 @@ internal static class NuclearOptionPatches
 			}
 			rb.drag = hull.BaseDrag;
 			rb.angularDrag = hull.BaseAngularDrag;
+
 			Transform tf = ship.transform;
 			Vector3 pos = tf.position;
 			if (IsInland(pos, 30f)) return;
+
 			float submerged, waveVelY = 0f, slopeX = 0f, slopeZ = 0f;
 			if (hull.LivePhysicsFrame == Time.frameCount && hull.LivePartSamples > 0)
 			{
@@ -267,12 +305,14 @@ internal static class NuclearOptionPatches
 			}
 			else submerged = SubmergedPartFraction(ship);
 			if (submerged <= 0.05f) return;
+
 			float seaY = Datum.LocalSeaY, dt = Time.fixedDeltaTime, mass = Mathf.Max(rb.mass, 5000f);
 			Vector3 datum = Datum.originPosition, forward = tf.forward, right = tf.right;
 			float heaveY = pos.y - seaY;
 			if (hull.HasLastHeave && dt > 1e-4f) hull.SmoothedHeaveVel = Mathf.Lerp(hull.SmoothedHeaveVel, (heaveY - hull.LastHeaveY) / dt, 0.15f);
 			hull.LastHeaveY = heaveY;
 			hull.HasLastHeave = true;
+
 			float reach = hull.HalfLength * 0.85f;
 			Vector3 bow = tf.TransformPoint(new Vector3(hull.HullCenterLocalX, 0f, hull.HullCenterLocalZ + reach));
 			Vector3 stern = tf.TransformPoint(new Vector3(hull.HullCenterLocalX, 0f, hull.HullCenterLocalZ - reach));
@@ -282,31 +322,42 @@ internal static class NuclearOptionPatches
 				? Mathf.Clamp((-bowVelY * 0.22f + Mathf.Max(0f, bowDepth) * 0.14f) * hull.DisplacementScale, 0f, 1.35f)
 				: 0f;
 			hull.SmoothedBowPlunge = Mathf.Lerp(hull.SmoothedBowPlunge, plunge, plunge > hull.SmoothedBowPlunge ? 0.40f : 0.07f);
+
+			
 			float speed = Mathf.Max(0f, Vector3.Dot(rb.velocity, forward));
 			if (bowDepth > 0.6f && speed > 3f)
 				rb.AddForce(-forward * (Mathf.Clamp01((bowDepth - 0.6f) / Mathf.Max(hull.Draft, 3f)) * speed * speed * mass * 0.00055f), ForceMode.Force);
+
+			
 			float tilt = NuclearOceanPlugin.TiltFactorValue * 0.5f, pitch = NuclearOceanPlugin.PitchFactorValue;
 			if (tilt > 0.001f) rb.AddTorque(forward * (rb.angularVelocity.y * speed * 0.0038f * mass * hull.HalfBeam * submerged * tilt), ForceMode.Force);
 			if (Mathf.Abs(pitch) > 0.001f)
 				rb.AddTorque(right * (Mathf.Clamp01(speed / 18f) * pitch * 0.004f * mass * hull.HalfLength * 0.30f * submerged), ForceMode.Force);
+
 			float damping = NuclearOceanPlugin.SubmergedDragValue / 25.0f;
 			if (damping > 0.001f)
 			{
+				
 				Vector3 flatRight = Flatten(right);
 				float relVy = rb.velocity.y - waveVelY * hull.SwellResponseFactor;
 				float heave = -relVy * mass * (1.65f + 1.55f * submerged) * damping;
 				rb.AddForce(new Vector3(0f, ClampToStep(heave, 0.28f, mass, relVy, dt), 0f), ForceMode.Force);
+
+				
 				float leeway = Vector3.Dot(rb.velocity, flatRight);
 				if (Mathf.Abs(leeway) > 0.05f)
 				{
 					float grip = -leeway * Mathf.Clamp(speed * 0.14f + 0.55f, 0.55f, 2.6f) * mass * 0.32f * submerged * damping;
 					rb.AddForce(flatRight * ClampToStep(grip, 0.22f, mass, leeway, dt), ForceMode.Force);
 				}
+
+				
 				float alpha = 1f - Mathf.Exp(-Mathf.Max(dt, 0.005f) * Mathf.Clamp(6.2f / (0.65f + 0.85f * hull.DisplacementScale), 1.8f, 6.5f));
 				float pitchSlope = Mathf.Clamp((bowWave - sternWave) / Mathf.Max(hull.HalfLength * 1.70f, 12f), -0.38f, 0.38f);
 				float rollSlope = Mathf.Clamp(slopeX * flatRight.x + slopeZ * flatRight.z, -0.42f, 0.42f);
 				hull.SmoothedWavePitchSlope = Mathf.Lerp(hull.SmoothedWavePitchSlope, pitchSlope, alpha);
 				hull.SmoothedWaveRollSlope = Mathf.Lerp(hull.SmoothedWaveRollSlope, rollSlope, alpha);
+
 				Vector3 waveUp = Vector3.up - Flatten(forward) * (hull.SmoothedWavePitchSlope * 0.88f) - flatRight * (hull.SmoothedWaveRollSlope * 0.88f);
 				Vector3 localUp = tf.InverseTransformDirection(waveUp.normalized), localSpin = tf.InverseTransformDirection(rb.angularVelocity);
 				float gain = hull.MetacentricFactor * (0.05f + 0.92f * submerged) * damping * (NuclearOceanPlugin.AngularDampingMultValue * 0.5f) * mass;
@@ -314,6 +365,8 @@ internal static class NuclearOptionPatches
 				float trim = (-localSpin.x * 2.15f - Mathf.Clamp(-localUp.z, -0.8f, 0.8f) * 1.18f) * hull.HalfLength * hull.HalfLength * 0.015f * gain;
 				rb.AddTorque(forward * roll + right * trim, ForceMode.Force);
 			}
+
+			
 			if (NuclearOceanPlugin.IsSeaStateSpeedPenalty && WaveField.CurrentSeaState > 4f && speed > 3f)
 			{
 				float rough = Mathf.Clamp01((WaveField.CurrentSeaState - 4f) / 7f);
@@ -322,11 +375,14 @@ internal static class NuclearOptionPatches
 				rb.AddForce(-forward * (speed * speed * mass * rough * rough * (0.008f + 0.018f * headSea) * submerged * 0.01f), ForceMode.Force);
 			}
 		}
+
+		
 		private static float ClampToStep(float force, float share, float mass, float speed, float dt)
 		{
 			float max = dt > 1e-4f ? share * mass * Mathf.Abs(speed) / dt : float.MaxValue;
 			return Mathf.Clamp(force, -max, max);
 		}
+
 		private static float SubmergedPartFraction(Ship ship)
 		{
 			int total = ship.parts != null ? ship.parts.Count : 0, submerged = 0;
@@ -338,6 +394,8 @@ internal static class NuclearOptionPatches
 			return total > 0 ? (float)submerged / total : 0f;
 		}
 	}
+
+	
 	[HarmonyPatch(typeof(Ship), "CheckShipBuoyancy")]
 	private static class CheckBuoyancyPatch
 	{
@@ -350,6 +408,7 @@ internal static class NuclearOptionPatches
 				Transform tf = __instance.transform;
 				Vector3 pos = tf.position;
 				if (IsInland(pos, 30f)) return true;
+
 				float seaState = WaveField.CurrentSeaState;
 				float minUp = seaState >= 5f ? 0.42f : seaState >= 2f ? 0.58f : 0.70f;
 				float maxPitch = seaState >= 5f ? 0.55f : seaState >= 2f ? 0.45f : 0.25f;
@@ -368,14 +427,17 @@ internal static class NuclearOptionPatches
 			}
 		}
 	}
+
 	[HarmonyPatch(typeof(DamageEffects), nameof(DamageEffects.BlastFrag))]
 	private static class ConventionalBlastPatch
 	{
 		private static readonly Collider[] ShipHits = new Collider[4];
+
 		private static void Postfix(float blastYield, Vector3 blastPosition)
 		{
 			try
 			{
+				
 				Vector3 direction = Vector3.zero;
 				if (Physics.OverlapSphereNonAlloc(blastPosition, 16f, ShipHits, PhysicsLayers.ShipsMask) > 0 && ShipHits[0] != null)
 				{
@@ -388,6 +450,7 @@ internal static class NuclearOptionPatches
 			catch (Exception ex) { LogError(nameof(ConventionalBlastPatch), ex); }
 		}
 	}
+
 	[HarmonyPatch(typeof(Shockwave), "Start")]
 	private static class NuclearBlastPatch
 	{
@@ -395,12 +458,14 @@ internal static class NuclearOptionPatches
 		{
 			try
 			{
+				
 				float yieldKt = ShockwaveYieldRef(__instance);
 				if (yieldKt >= 0.1f) NuclearOceanOverlaySystem.SpawnExplosion(__instance.transform.position, yieldKt, true);
 			}
 			catch (Exception ex) { LogError(nameof(NuclearBlastPatch), ex); }
 		}
 	}
+
 	private static bool TryGetWashHeight(Unit aircraft, float range, out float alt, out float nearness)
 	{
 		Vector3 pos = aircraft.transform.position;
@@ -408,6 +473,7 @@ internal static class NuclearOptionPatches
 		nearness = Mathf.Clamp01(1f - alt / range);
 		return nearness > 0.02f;
 	}
+
 	[HarmonyPatch(typeof(Downwash), "Update")]
 	private static class RotorDownwashPatch
 	{
@@ -427,6 +493,7 @@ internal static class NuclearOptionPatches
 			catch (Exception ex) { LogError(nameof(RotorDownwashPatch), ex); }
 		}
 	}
+
 	[HarmonyPatch(typeof(DownwashEffect), "Update")]
 	private static class JetDownwashPatch
 	{
@@ -447,6 +514,8 @@ internal static class NuclearOptionPatches
 			catch (Exception ex) { LogError(nameof(JetDownwashPatch), ex); }
 		}
 	}
+
+	
 	[HarmonyPatch(typeof(Aircraft), "FixedUpdate")]
 	private static class LowPassPatch
 	{
@@ -465,6 +534,7 @@ internal static class NuclearOptionPatches
 					(0.55f + 1.10f * Mathf.Clamp01((speed - 95f) / 220f)) * (1f - alt / 55f));
 		}
 	}
+
 	[HarmonyPatch(typeof(PrefabEffect), MethodType.Constructor, new[] { typeof(GameObject), typeof(IObjectPool<PrefabEffect>) })]
 	private static class LargeSplashPatch
 	{
@@ -473,6 +543,7 @@ internal static class NuclearOptionPatches
 			if (prefab is not null && GameAssets.i != null && ReferenceEquals(prefab, GameAssets.i.splash_large)) RegisterSplash(__instance, 18f);
 		}
 	}
+
 	[HarmonyPatch(typeof(BulletSim), nameof(BulletSim.Create))]
 	private static class BulletSplashPatch
 	{
@@ -488,6 +559,8 @@ internal static class NuclearOptionPatches
 			catch { }
 		}
 	}
+
+	
 	[HarmonyPatch(typeof(PrefabEffect), nameof(PrefabEffect.Play))]
 	private static class PlaySplashPatch
 	{
@@ -498,11 +571,14 @@ internal static class NuclearOptionPatches
 			return !NuclearOceanPlugin.IsSuppressVanillaOcean || size.Value < 14f;
 		}
 	}
+
+	
 	[HarmonyPatch(typeof(ShipPart), nameof(ShipPart.ApplyJobFields))]
 	private static class SinkEffectPatch
 	{
 		private static void Prefix(ShipPart __instance, out int __state) =>
 			__state = __instance != null && __instance.xform != null ? __instance.xform.childCount : -1;
+
 		private static void Postfix(ShipPart __instance, int __state)
 		{
 			if (__state < 0 || !NuclearOceanPlugin.IsVisualEnabled || !NuclearOceanPlugin.IsSuppressVanillaOcean) return;
@@ -512,6 +588,7 @@ internal static class NuclearOptionPatches
 			NuclearOceanOverlaySystem.SpawnSplash(xform.position, 22f);
 		}
 	}
+
 	[HarmonyPatch(typeof(VLSBooster), nameof(VLSBooster.Splash))]
 	private static class BoosterSplashPatch
 	{
@@ -520,6 +597,7 @@ internal static class NuclearOptionPatches
 			if (__instance != null) NuclearOceanOverlaySystem.SpawnSplash(__instance.transform.position, 10f);
 		}
 	}
+
 	[HarmonyPatch(typeof(WaterManager), nameof(WaterManager.GetPositionOnWater))]
 	private static class PositionOnWaterPatch
 	{
@@ -527,11 +605,14 @@ internal static class NuclearOptionPatches
 		{
 			if (!NuclearOceanPlugin.IsPhysicsEnabled) return;
 			float seaY = Datum.LocalSeaY;
+			
 			if (Mathf.Abs(__result.y - seaY) > 0.25f || Mathf.Abs(position.y - seaY) > 65f) return;
 			WaveField.EnsureUpdatedForFixedStep();
 			__result.y = seaY + WaveHeightAt(position, Datum.originPosition);
 		}
 	}
+
+	
 	[HarmonyPatch(typeof(Container), "FixedUpdate")]
 	private static class ContainerFloatPatch
 	{
@@ -546,6 +627,7 @@ internal static class NuclearOptionPatches
 				if (depth <= 0.02f || rb == null || rb.isKinematic) return;
 				Vector3 pos = __instance.transform.position, datum = Datum.originPosition;
 				if (IsInland(pos, 15f)) return;
+
 				float height = Mathf.Max(ContainerHeightRef(__instance), 1.0f), submerged = Mathf.Clamp01(depth / height), mass = rb.mass;
 				WaveField.SampleShipFootprintPhysics(pos.x - datum.x, pos.z - datum.z, height * 0.6f, 0.85f,
 					out _, out float slopeX, out float slopeZ, out float velX, out float velY, out float velZ);

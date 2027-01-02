@@ -4,19 +4,24 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.Rendering;
+
 namespace NuclearOcean;
+
 internal sealed class LakeReflectionMesh : ReflectionOverlay
 {
 	private const float DepthBandRatio = 1.15f;
 	private const float TilePx = 128f;
 	private static readonly Bounds OverlayBounds = new Bounds(Vector3.zero, new Vector3(BoundsExtentM, 4000f, BoundsExtentM));
+
 	private Vector3[] _verts = new Vector3[16384];
 	private Vector2[] _uvs = new Vector2[16384];
 	private Color32[] _colors = new Color32[16384];
 	private int[] _tris = new int[32768];
 	private int _vertCount, _triCount, _uploadedVertCount;
+
 	private readonly Vector3[] _view = new Vector3[16], _band = new Vector3[16], _column = new Vector3[16],
 		_tile = new Vector3[16], _temp = new Vector3[16];
+
 	private ReflectionShading _shading;
 	private Color32 _hiddenColor;
 	private Vector4 _rowX, _rowY, _rowW;
@@ -24,11 +29,14 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 	private Vector3 _camPos;
 	private float _near;
 	private int _columns, _rows;
+
 	internal LakeReflectionMesh(string name, Material depth, Material mat) : base(name, mat)
 	{
 		if ((object)depth != null && (object)mat != null) Renderer.sharedMaterials = new[] { depth, mat };
+		AddStreaks(2504);
 		MeshData.indexFormat = IndexFormat.UInt32;
 	}
+
 	internal void Begin(Camera cam, Vector3 camPos, float planeY, Color envReflTint, float reflMaster, float altFade)
 	{
 		Place(camPos, planeY);
@@ -45,6 +53,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		_vertCount = 0;
 		_triCount = 0;
 	}
+
 	internal void Add(Vector3[] corners, Matrix4x4 localToWorld, WaterSheet sheet, float planeY, bool reflect)
 	{
 		_reflect = reflect;
@@ -55,6 +64,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		Vector4 right = new Vector4(_rowW.x - _rowX.x, _rowW.y - _rowX.y, _rowW.z - _rowX.z, _rowW.w - _rowX.w);
 		Vector4 bottom = new Vector4(_rowW.x + _rowY.x, _rowW.y + _rowY.y, _rowW.z + _rowY.z, _rowW.w + _rowY.w);
 		Vector4 top = new Vector4(_rowW.x - _rowY.x, _rowW.y - _rowY.y, _rowW.z - _rowY.z, _rowW.w - _rowY.w);
+
 		float camX = _camPos.x, camY = _camPos.y, camZ = _camPos.z;
 		for (int t = 0; t + 2 < corners.Length; t += 3)
 		{
@@ -63,6 +73,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 				Vector3 w = localToWorld.MultiplyPoint3x4(corners[t + k]);
 				_view[k] = new Vector3(w.x - camX, sheet.HeightAt(w.x, w.z) - camY, w.z - camZ);
 			}
+
 			int n = Cut(_view, 3, near, _temp);
 			if (n < 3) continue;
 			n = Cut(_temp, n, left, _view);
@@ -73,6 +84,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 			if (n < 3) continue;
 			n = Cut(_view, n, top, _temp);
 			if (n < 3) continue;
+
 			if (!reflect)
 			{
 				Emit(_temp, n, meshY);
@@ -82,6 +94,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 			CutDepthBands(n, meshY);
 		}
 	}
+
 	internal void End()
 	{
 		if (_triCount == 0 || _vertCount == 0)
@@ -89,6 +102,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 			Renderer.enabled = false;
 			return;
 		}
+
 		const MeshUpdateFlags flags = NuclearOceanRenderer.FastMeshUpdateFlags;
 		if (_vertCount < _uploadedVertCount)
 		{
@@ -108,6 +122,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		MeshData.bounds = OverlayBounds;
 		Renderer.enabled = true;
 	}
+
 	private void CutDepthBands(int count, float meshY)
 	{
 		float min = float.MaxValue, max = 0f;
@@ -117,6 +132,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 			if (w < min) min = w;
 			if (w > max) max = w;
 		}
+
 		float lo = _near;
 		while (lo * DepthBandRatio <= min) lo *= DepthBandRatio;
 		for (; lo < max; lo *= DepthBandRatio)
@@ -130,6 +146,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 			if (n >= 3) CutTiles(n, meshY);
 		}
 	}
+
 	private void CutTiles(int count, float meshY)
 	{
 		TileRange(_band, count, _rowX, _columns, out int first, out int last);
@@ -145,6 +162,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 			}
 		}
 	}
+
 	private void TileRange(Vector3[] poly, int count, Vector4 row, int tiles, out int first, out int last)
 	{
 		float min = 1f, max = -1f;
@@ -157,6 +175,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		first = Mathf.Clamp((int)((min + 1f) * 0.5f * tiles), 0, tiles - 1);
 		last = Mathf.Clamp((int)((max + 1f) * 0.5f * tiles), 0, tiles - 1);
 	}
+
 	private int CutStrip(Vector3[] poly, int count, Vector4 row, int index, int tiles, Vector3[] result)
 	{
 		float invTiles = 2f / tiles;
@@ -168,9 +187,11 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		Vector4 hiPlane = new Vector4(_rowW.x * hi - row.x, _rowW.y * hi - row.y, _rowW.z * hi - row.z, _rowW.w * hi - row.w);
 		return Cut(_temp, n, hiPlane, result);
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static float Eval(Vector4 row, Vector3 p) =>
 		row.x * p.x + row.y * p.y + row.z * p.z + row.w;
+
 	private static int Cut(Vector3[] poly, int count, Vector4 plane, Vector3[] result)
 	{
 		if (count < 3) return 0;
@@ -192,6 +213,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		}
 		return kept;
 	}
+
 	private void Emit(Vector3[] poly, int count, float meshY)
 	{
 		int first = _vertCount;
@@ -206,6 +228,7 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		int neededTris = _triCount + (count - 2) * 3;
 		if (neededTris > _tris.Length)
 			Array.Resize(ref _tris, Mathf.Max(_tris.Length * 2, neededTris));
+
 		for (int i = 0; i < count; i++)
 		{
 			Vector3 p = poly[i];
@@ -224,12 +247,14 @@ internal sealed class LakeReflectionMesh : ReflectionOverlay
 		}
 	}
 }
+
 internal sealed class InlandWaterSurface : IDisposable
 {
 	private const float MaxTiltDeg = 10f;
 	private const float VisibilityCellM = 40f;
 	private const float TopSurfaceToleranceM = 1.5f;
 	private const float ReflYOffsetM = 0.04f;
+
 	private static readonly int PropSrcBlend = Shader.PropertyToID("_SrcBlend");
 	private static readonly int PropDstBlend = Shader.PropertyToID("_DstBlend");
 	private static readonly int PropZTest = Shader.PropertyToID("_ZTest");
@@ -237,6 +262,7 @@ internal sealed class InlandWaterSurface : IDisposable
 	private static readonly int PropSoftEnabled = Shader.PropertyToID("_SoftParticlesEnabled");
 	private static readonly int PropSoftParams = Shader.PropertyToID("_SoftParticleFadeParams");
 	private static readonly int PropEdgeStrength = Shader.PropertyToID("_EdgeStrength");
+
 	private sealed class Entry
 	{
 		public MeshRenderer VanillaRenderer;
@@ -251,6 +277,7 @@ internal sealed class InlandWaterSurface : IDisposable
 		public bool VisibleThisFrame, IsPool, Buried;
 		public int FrameOwner;
 	}
+
 	private sealed class Mirror
 	{
 		public readonly NuclearOceanPlanarReflection Reflection = new NuclearOceanPlanarReflection();
@@ -261,16 +288,20 @@ internal sealed class InlandWaterSurface : IDisposable
 		public int Target = WaterVisibility.None;
 		public float AltFade;
 	}
+
 	private readonly List<Entry> _entries = new List<Entry>(8);
 	private readonly Plane[] _frustumPlanes = new Plane[6];
 	private readonly Mirror[] _mirrors = { new Mirror(), new Mirror(), new Mirror(), new Mirror() };
 	private readonly Dictionary<long, Renderer[]> _farScenery = new Dictionary<long, Renderer[]>();
 	private readonly Vector3[] _poolCentresScratch = new Vector3[64];
+
 	private MeshRenderer[] _scenery;
 	private Material _depthMat;
 	private readonly bool _usesBaseMap;
 	private int _lastWaterBlockCount = -1;
+
 	internal int EntryCount => _entries.Count;
+
 	internal InlandWaterSurface()
 	{
 		_depthMat = NuclearOceanRenderer.CreateTransparentUnlitMaterial("NO_InlandDepthMat", 2503, out _);
@@ -294,6 +325,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			_mirrors[i].Overlay = new LakeReflectionMesh("NO_InlandRefl" + i, _depthMat, mat);
 		}
 	}
+
 	internal void Clear()
 	{
 		_entries.Clear();
@@ -302,13 +334,16 @@ internal sealed class InlandWaterSurface : IDisposable
 		for (int i = 0; i < _mirrors.Length; i++) _mirrors[i].HasFrame = false;
 		HideWrappersAndRestoreVanilla();
 	}
+
 	internal void RegisterFromRescan(MeshRenderer mr)
 	{
 		if ((object)mr == null || (UnityEngine.Object)mr == null) return;
 		for (int i = 0; i < _entries.Count; i++)
 			if (ReferenceEquals(_entries[i].VanillaRenderer, mr)) return;
+
 		Material[] origMats = mr.sharedMaterials;
 		if (origMats == null || origMats.Length == 0) return;
+
 		bool hasLakeSlot = false;
 		for (int m = 0; m < origMats.Length; m++)
 		{
@@ -318,12 +353,15 @@ internal sealed class InlandWaterSurface : IDisposable
 			break;
 		}
 		if (!hasLakeSlot) return;
+
 		MeshFilter mf = mr.GetComponent<MeshFilter>();
 		Mesh origMesh = (object)mf != null && (UnityEngine.Object)mf != null ? mf.sharedMesh : null;
 		if ((object)origMesh == null || (UnityEngine.Object)origMesh == null) return;
 		if (!ReadMeshData(origMesh, out Vector3[] localVerts, out int[][] subTris)) return;
+
 		Transform tf = mr.transform;
 		Matrix4x4 l2w = tf.localToWorldMatrix;
+
 		var lakeTris = new List<int>(origMesh.vertexCount * 3);
 		for (int s = 0; s < subTris.Length; s++)
 		{
@@ -332,6 +370,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			if (isLakeSub && subTris[s] != null) lakeTris.AddRange(subTris[s]);
 		}
 		if (lakeTris.Count < 3) return;
+
 		string goName = mr.gameObject.name;
 		if (string.Equals(goName, "reservoir", StringComparison.Ordinal))
 		{
@@ -348,6 +387,7 @@ internal sealed class InlandWaterSurface : IDisposable
 				float high = Mathf.Max(w0.y, Mathf.Max(w1.y, w2.y));
 				Vector3 cross = Vector3.Cross(w1 - w0, w2 - w0);
 				if (cross.y <= 1e-4f) continue;
+
 				if (high - low > 0.5f)
 				{
 					WaterSheet sheet = new WaterSheet(w0, cross.normalized);
@@ -368,6 +408,7 @@ internal sealed class InlandWaterSurface : IDisposable
 					dst.Add(i0); dst.Add(i1); dst.Add(i2);
 					continue;
 				}
+
 				int key = Mathf.RoundToInt(low);
 				if (!levels.TryGetValue(key, out List<int> level)) levels[key] = level = new List<int>(24);
 				level.Add(i0); level.Add(i1); level.Add(i2);
@@ -376,6 +417,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			for (int i = 0; i < reaches.Count; i++) AddEntry(mr, tf, goName, localVerts, reaches[i].tris, l2w, reaches[i].sheet);
 			return;
 		}
+
 		float topMinY = mr.bounds.max.y - TopSurfaceToleranceM;
 		var topTris = new List<int>(lakeTris.Count);
 		for (int t = 0; t + 2 < lakeTris.Count; t += 3)
@@ -390,6 +432,7 @@ internal sealed class InlandWaterSurface : IDisposable
 		}
 		if (topTris.Count >= 3) AddEntry(mr, tf, goName, localVerts, topTris, l2w);
 	}
+
 	private void AddEntry(MeshRenderer mr, Transform tf, string goName, Vector3[] localVerts, List<int> topTris, Matrix4x4 l2w, WaterSheet? tilted = null)
 	{
 		int count = topTris.Count;
@@ -405,8 +448,10 @@ internal sealed class InlandWaterSurface : IDisposable
 		float medianLocalY = sortedYs[count >> 1];
 		WaterSheet sheet = tilted ?? new WaterSheet(l2w.MultiplyPoint3x4(new Vector3(0f, medianLocalY, 0f)), Vector3.up);
 		Matrix4x4 w2l = tf.worldToLocalMatrix;
+
 		Bounds localBounds = new Bounds(surface[0], Vector3.zero);
 		for (int i = 1; i < count; i++) localBounds.Encapsulate(surface[i]);
+
 		Entry entry = new Entry
 		{
 			VanillaRenderer = mr,
@@ -423,9 +468,11 @@ internal sealed class InlandWaterSurface : IDisposable
 		};
 		BuildCells(entry, l2w);
 		_entries.Add(entry);
+
 		if (NuclearOceanPlugin.IsDebugLogging)
 			NuclearOceanPlugin.Log?.LogInfo($"[InlandWaterSurface] Overlay '{goName}' tris={count / 3} y={sheet.Point.y:F1} tilt={Vector3.Angle(sheet.Normal, Vector3.up):F2}");
 	}
+
 	private static void BuildCells(Entry e, Matrix4x4 l2w)
 	{
 		Vector3[] surf = e.Surface;
@@ -438,12 +485,14 @@ internal sealed class InlandWaterSurface : IDisposable
 			if (v.x > max.x) max.x = v.x;
 			if (v.z > max.y) max.y = v.z;
 		}
+
 		float scaleX = Mathf.Sqrt(l2w.m00 * l2w.m00 + l2w.m10 * l2w.m10 + l2w.m20 * l2w.m20);
 		float scaleZ = Mathf.Sqrt(l2w.m02 * l2w.m02 + l2w.m12 * l2w.m12 + l2w.m22 * l2w.m22);
 		int nx = Mathf.Clamp(Mathf.CeilToInt((max.x - min.x) * scaleX * (1f / VisibilityCellM)), 1, 1024);
 		int nz = Mathf.Clamp(Mathf.CeilToInt((max.y - min.y) * scaleZ * (1f / VisibilityCellM)), 1, 1024);
 		Vector2 step = new Vector2(Mathf.Max(max.x - min.x, 1e-3f) / nx, Mathf.Max(max.y - min.y, 1e-3f) / nz);
 		bool[] cells = new bool[nx * nz];
+
 		for (int t = 0; t + 2 < surf.Length; t += 3)
 		{
 			Vector2 a = new Vector2(surf[t].x, surf[t].z);
@@ -462,12 +511,14 @@ internal sealed class InlandWaterSurface : IDisposable
 						cells[row + ix] = true;
 			}
 		}
+
 		e.Cells = cells;
 		e.CellsX = nx;
 		e.CellsZ = nz;
 		e.CellMin = min;
 		e.CellInvStep = new Vector2(1f / step.x, 1f / step.y);
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static bool PointInTri2D(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
 	{
@@ -476,13 +527,17 @@ internal sealed class InlandWaterSurface : IDisposable
 		float d3 = (p.x - a.x) * (c.y - a.y) - (c.x - a.x) * (p.y - a.y);
 		return !((d1 < 0f || d2 < 0f || d3 < 0f) && (d1 > 0f || d2 > 0f || d3 > 0f));
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static bool Alive(Entry e) =>
 		(object)e.VanillaRenderer != null && (UnityEngine.Object)e.VanillaRenderer != null && e.VanillaRenderer.gameObject.activeInHierarchy;
+
 	internal bool SameSheet(int a, int b) =>
 		(uint)a < (uint)_entries.Count && (uint)b < (uint)_entries.Count && _entries[a].Sheet.Matches(in _entries[b].Sheet);
+
 	internal bool IsBuried(int index) =>
 		(uint)index < (uint)_entries.Count && _entries[index].Buried;
+
 	internal bool TryHit(Vector3 origin, Vector3 dir, ref float distance, out int index)
 	{
 		index = -1;
@@ -505,6 +560,7 @@ internal sealed class InlandWaterSurface : IDisposable
 		}
 		return index >= 0;
 	}
+
 	private void FadeShallowEdges(Material lake)
 	{
 		if (!lake.HasProperty(PropEdgeStrength)) return;
@@ -518,7 +574,9 @@ internal sealed class InlandWaterSurface : IDisposable
 			m.EnableKeyword("_SOFTPARTICLES_ON");
 		}
 	}
+
 	internal void SetBlockCountFromRescan(int blockCount) => _lastWaterBlockCount = blockCount;
+
 	internal void RenderReflections(Camera cam, int[] targets)
 	{
 		for (int i = 0; i < _mirrors.Length; i++)
@@ -529,6 +587,7 @@ internal sealed class InlandWaterSurface : IDisposable
 		if (!NuclearOceanPlugin.IsReservoirVisualEnabled || _entries.Count == 0
 			|| (object)cam == null || (UnityEngine.Object)cam == null)
 			return;
+
 		Vector3 camPos = cam.transform.position;
 		GeometryUtility.CalculateFrustumPlanes(cam, _frustumPlanes);
 		int entryCount = _entries.Count;
@@ -542,6 +601,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			e.WorldToLocal = t.worldToLocalMatrix;
 			e.VisibleThisFrame = e.Sheet.Above(camPos) > 0.25f && GeometryUtility.TestPlanesAABB(_frustumPlanes, e.VanillaRenderer.bounds);
 		}
+
 		for (int i = 0; i < _mirrors.Length; i++)
 		{
 			Mirror m = _mirrors[i];
@@ -567,6 +627,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			NuclearOceanRenderer.SetMatTexture(m.Material, _usesBaseMap, rt);
 		}
 	}
+
 	private long PoolsAt(WaterSheet sheet)
 	{
 		long pools = 0;
@@ -580,11 +641,13 @@ internal sealed class InlandWaterSurface : IDisposable
 		}
 		return pools;
 	}
+
 	private Renderer[] FarScenery(long pools, float planeY)
 	{
 		float radius = NuclearOceanPlugin.PoolSceneryRadiusM;
 		if (radius <= 0f || pools == 0) return null;
 		if (_farScenery.TryGetValue(pools, out Renderer[] cached)) return cached;
+
 		if (_scenery == null)
 		{
 			MeshRenderer[] all = UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
@@ -597,11 +660,13 @@ internal sealed class InlandWaterSurface : IDisposable
 			}
 			_scenery = list.ToArray();
 		}
+
 		int centreCount = 0;
 		int cap = Mathf.Min(_entries.Count, 64);
 		for (int i = 0; i < cap; i++)
 			if ((pools & (1L << i)) != 0)
 				_poolCentresScratch[centreCount++] = _entries[i].Transform.TransformPoint(_entries[i].LocalCentre);
+
 		float radSq = radius * radius;
 		var far = new List<Renderer>(_scenery.Length);
 		for (int i = 0; i < _scenery.Length; i++)
@@ -614,18 +679,21 @@ internal sealed class InlandWaterSurface : IDisposable
 				if (bounds.SqrDistance(_poolCentresScratch[c]) <= radSq) { outsideAll = false; break; }
 			if (outsideAll) far.Add(r);
 		}
+
 		Renderer[] result = far.ToArray();
 		_farScenery[pools] = result;
 		if (NuclearOceanPlugin.IsDebugLogging)
 			NuclearOceanPlugin.Log?.LogInfo($"[PoolScenery] pools=0x{pools:X} y={planeY:F0} radius={radius:F0} hidden={result.Length} of {_scenery.Length} static renderers");
 		return result;
 	}
+
 	private static void SetRenderingOff(Renderer[] renderers, bool off)
 	{
 		if (renderers == null) return;
 		for (int i = 0; i < renderers.Length; i++)
 			if ((UnityEngine.Object)renderers[i] != null) renderers[i].forceRenderingOff = off;
 	}
+
 	private Rect ScreenArea(Camera cam, WaterSheet sheet)
 	{
 		Matrix4x4 vp = cam.projectionMatrix * cam.worldToCameraMatrix;
@@ -656,6 +724,7 @@ internal sealed class InlandWaterSurface : IDisposable
 		}
 		return Rect.MinMaxRect(minX, minY, maxX, maxY);
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static Vector4 ClipPoint(in Matrix4x4 l2w, in Matrix4x4 vp, in WaterSheet sheet, Vector3 local)
 	{
@@ -667,6 +736,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			vp.m20 * w.x + vp.m21 * wy + vp.m22 * w.z + vp.m23,
 			vp.m30 * w.x + vp.m31 * wy + vp.m32 * w.z + vp.m33);
 	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private static void IncludeClip(Vector4 c, ref float minX, ref float minY, ref float maxX, ref float maxY)
 	{
@@ -677,6 +747,7 @@ internal sealed class InlandWaterSurface : IDisposable
 		if (vx > maxX) maxX = vx;
 		if (vy > maxY) maxY = vy;
 	}
+
 	internal void HideWrappersAndRestoreVanilla()
 	{
 		for (int i = 0; i < _mirrors.Length; i++)
@@ -685,14 +756,17 @@ internal sealed class InlandWaterSurface : IDisposable
 			if ((object)mr != null && (UnityEngine.Object)mr != null) mr.enabled = false;
 		}
 	}
+
 	internal bool UpdateAndPrepare(Camera cam, Vector3 camPos, Color envReflTint, float envReflInt, float stormFactor)
 	{
 		WaterManager wm = SceneSingleton<WaterManager>.i;
 		int blockCount = (object)wm != null && (UnityEngine.Object)wm != null ? WaterManager.GetWaterBlocks().waterBlocks.Length : 0;
 		bool needsRescan = blockCount != _lastWaterBlockCount;
 		if (needsRescan) _lastWaterBlockCount = blockCount;
+
 		int entryCount = _entries.Count;
 		if (entryCount == 0) return needsRescan;
+
 		if (!NuclearOceanPlugin.IsReservoirVisualEnabled || !NuclearOceanPlugin.IsReflectionsEnabled
 			|| (object)cam == null || (UnityEngine.Object)cam == null
 			|| cam.cameraType != CameraType.Game || !ReferenceEquals(cam, Camera.main))
@@ -700,8 +774,10 @@ internal sealed class InlandWaterSurface : IDisposable
 			HideWrappersAndRestoreVanilla();
 			return needsRescan;
 		}
+
 		float reflMaster = Mathf.Max(0f,
 			NuclearOceanPlugin.ReflectionIntensityValue * (envReflInt / 0.75f) * (1f - stormFactor * 0.30f));
+
 		for (int i = 0; i < _mirrors.Length; i++)
 		{
 			Mirror m = _mirrors[i];
@@ -712,6 +788,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			Vector3 anchor = target.Transform.TransformPoint(target.LocalAnchor);
 			m.Reflect = Mathf.Abs(anchor.y - m.Sheet.Point.y) <= 1.0f;
 		}
+
 		bool anyVisible = false;
 		for (int i = 0; i < entryCount; i++)
 		{
@@ -730,11 +807,13 @@ internal sealed class InlandWaterSurface : IDisposable
 				if (_mirrors[k].Reflect && _mirrors[k].Sheet.Matches(in e.Sheet)) { owner = k; break; }
 			e.FrameOwner = owner;
 		}
+
 		if (!anyVisible)
 		{
 			HideWrappersAndRestoreVanilla();
 			return needsRescan;
 		}
+
 		bool dbg = NuclearOceanPlugin.IsDebugLogging;
 		long overlayStart = dbg ? Stopwatch.GetTimestamp() : 0L;
 		bool any = false;
@@ -749,11 +828,13 @@ internal sealed class InlandWaterSurface : IDisposable
 				if (e.FrameOwner < -1) continue;
 				int targetSlot = e.FrameOwner >= 0 ? e.FrameOwner : 0;
 				if (targetSlot != i) continue;
+
 				if (!begun)
 				{
 					begun = any = true;
 					basePlaneY = e.Sheet.Point.y + ReflYOffsetM;
 					m.Overlay.Begin(cam, camPos, basePlaneY, envReflTint, reflMaster, m.AltFade);
+					m.Overlay.PrepareStreaks(cam, m.Reflection.GlowTexture);
 				}
 				WaterSheet raised = new WaterSheet(new Vector3(e.Sheet.Point.x, e.Sheet.Point.y + ReflYOffsetM, e.Sheet.Point.z), e.Normal);
 				m.Overlay.Add(e.Surface, e.LocalToWorld, raised, basePlaneY, e.FrameOwner >= 0);
@@ -762,8 +843,10 @@ internal sealed class InlandWaterSurface : IDisposable
 			else m.Overlay.Renderer.enabled = false;
 		}
 		if (dbg && any) NuclearOceanPlanarReflection.CountOverlay(Stopwatch.GetTimestamp() - overlayStart);
+
 		return needsRescan;
 	}
+
 	internal static bool ReadMeshData(Mesh srcMesh, out Vector3[] verts, out int[][] subTris)
 	{
 		int subCount = srcMesh.subMeshCount;
@@ -774,6 +857,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			for (int s = 0; s < subCount; s++) subTris[s] = srcMesh.GetTriangles(s);
 			return verts != null && verts.Length > 0;
 		}
+
 		if (!TryReadGpuMeshBuffers(srcMesh, out verts, out int[] fullIndices)) return false;
 		for (int s = 0; s < subCount; s++)
 		{
@@ -784,6 +868,7 @@ internal sealed class InlandWaterSurface : IDisposable
 		}
 		return verts != null && verts.Length > 0;
 	}
+
 	private static bool TryReadGpuMeshBuffers(Mesh mesh, out Vector3[] verts, out int[] indices)
 	{
 		verts = null;
@@ -796,11 +881,14 @@ internal sealed class InlandWaterSurface : IDisposable
 			VertexAttributeFormat fmt = mesh.GetVertexAttributeFormat(VertexAttribute.Position);
 			int stride = mesh.GetVertexBufferStride(0);
 			if (posOffset < 0 || stride < 6) return false;
+
 			using GraphicsBuffer vb = mesh.GetVertexBuffer(0);
 			using GraphicsBuffer ib = mesh.GetIndexBuffer();
 			if (vb == null || ib == null || vb.count <= 0 || ib.count < 3) return false;
+
 			byte[] vBytes = new byte[vb.count * stride];
 			vb.GetData(vBytes);
+
 			int vCount = vb.count;
 			verts = new Vector3[vCount];
 			if (fmt == VertexAttributeFormat.Float32)
@@ -830,6 +918,7 @@ internal sealed class InlandWaterSurface : IDisposable
 				verts = null;
 				return false;
 			}
+
 			int idxCount = ib.count;
 			indices = new int[idxCount];
 			if (mesh.indexFormat == IndexFormat.UInt32 || ib.stride == 4)
@@ -853,6 +942,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			return false;
 		}
 	}
+
 	public void Dispose()
 	{
 		Clear();
@@ -864,6 +954,7 @@ internal sealed class InlandWaterSurface : IDisposable
 			DestroySafe(ref _mirrors[i].Material);
 		}
 	}
+
 	private static void DestroySafe<T>(ref T obj) where T : UnityEngine.Object
 	{
 		if ((object)obj == null || (UnityEngine.Object)obj == null) return;
